@@ -1,0 +1,426 @@
+{
+  "info": {
+    "name": "DisasterConnect - Phase 1",
+    "_postman_id": "8f0e3c52-6a1d-4f4e-9b7e-2d5c1f0a9e01",
+    "description": "Phase 1 endpoints (auth, users, reports). Run `npm run seed` first. Run the folders in order: login requests store tokens in collection variables used by later requests. For the image upload request, pick a local JPEG/PNG/WebP file in the Body tab.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000" },
+    { "key": "citizenToken", "value": "" },
+    { "key": "citizenRefreshToken", "value": "" },
+    { "key": "citizen2Token", "value": "" },
+    { "key": "volunteerToken", "value": "" },
+    { "key": "pendingVolunteerToken", "value": "" },
+    { "key": "adminToken", "value": "" },
+    { "key": "clientUuid", "value": "" },
+    { "key": "reportId", "value": "" },
+    { "key": "assignedReportId", "value": "" },
+    { "key": "newEmail", "value": "" }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (!pm.collectionVariables.get('clientUuid')) { pm.collectionVariables.set('clientUuid', pm.variables.replaceIn('{{$guid}}')); }",
+          "if (!pm.collectionVariables.get('newEmail')) { pm.collectionVariables.set('newEmail', 'user' + Date.now() + '@disasterconnect.dev'); }"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "GET /health",
+          "request": { "method": "GET", "url": "{{baseUrl}}/health", "auth": { "type": "noauth" } },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 ok', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().status).to.eql('ok'); });"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "POST /auth/register (citizen)",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "noauth" },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/register",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"New Citizen\",\n  \"email\": \"{{newEmail}}\",\n  \"phone\": \"+8801711111111\",\n  \"password\": \"Password123\",\n  \"role\": \"citizen\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('201 approved citizen, no password_hash', () => {",
+            "  pm.response.to.have.status(201);",
+            "  const u = pm.response.json().user;",
+            "  pm.expect(u.role).to.eql('citizen');",
+            "  pm.expect(u.is_approved).to.eql(true);",
+            "  pm.expect(u).to.not.have.property('password_hash');",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "POST /auth/register (volunteer, pending approval)",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "noauth" },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/register",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"New Volunteer\",\n  \"email\": \"vol{{$timestamp}}@disasterconnect.dev\",\n  \"password\": \"Password123\",\n  \"role\": \"volunteer\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('201 volunteer not approved', () => { pm.response.to.have.status(201); pm.expect(pm.response.json().user.is_approved).to.eql(false); });"
+          ] } }]
+        },
+        {
+          "name": "POST /auth/register (duplicate email -> 409)",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "noauth" },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/register",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Dup\",\n  \"email\": \"citizen1@disasterconnect.dev\",\n  \"password\": \"Password123\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('409 EMAIL_TAKEN', () => { pm.response.to.have.status(409); pm.expect(pm.response.json().error.code).to.eql('EMAIL_TAKEN'); });"
+          ] } }]
+        },
+        {
+          "name": "POST /auth/login (citizen1)",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "noauth" },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/login",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"citizen1@disasterconnect.dev\",\n  \"password\": \"Citizen@123\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 tokens', () => { pm.response.to.have.status(200); });",
+            "const b = pm.response.json();",
+            "pm.expect(b.expires_in).to.eql(900);",
+            "pm.collectionVariables.set('citizenToken', b.access_token);",
+            "pm.collectionVariables.set('citizenRefreshToken', b.refresh_token);"
+          ] } }]
+        },
+        {
+          "name": "POST /auth/login (citizen2)",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "noauth" },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/login",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"citizen2@disasterconnect.dev\",\n  \"password\": \"Citizen@123\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.response.to.have.status(200);",
+            "pm.collectionVariables.set('citizen2Token', pm.response.json().access_token);"
+          ] } }]
+        },
+        {
+          "name": "POST /auth/login (approved volunteer)",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "noauth" },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/login",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"volunteer@disasterconnect.dev\",\n  \"password\": \"Volunteer@123\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.response.to.have.status(200);",
+            "pm.collectionVariables.set('volunteerToken', pm.response.json().access_token);"
+          ] } }]
+        },
+        {
+          "name": "POST /auth/login (unapproved volunteer)",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "noauth" },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/login",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"pending.volunteer@disasterconnect.dev\",\n  \"password\": \"Volunteer@123\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.response.to.have.status(200);",
+            "pm.collectionVariables.set('pendingVolunteerToken', pm.response.json().access_token);"
+          ] } }]
+        },
+        {
+          "name": "POST /auth/login (admin)",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "noauth" },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/login",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"admin@disasterconnect.dev\",\n  \"password\": \"Admin@12345\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.response.to.have.status(200);",
+            "pm.collectionVariables.set('adminToken', pm.response.json().access_token);"
+          ] } }]
+        },
+        {
+          "name": "POST /auth/login (wrong password -> 401)",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "noauth" },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/login",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"citizen1@disasterconnect.dev\",\n  \"password\": \"wrong-password\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('401 INVALID_CREDENTIALS', () => { pm.response.to.have.status(401); pm.expect(pm.response.json().error.code).to.eql('INVALID_CREDENTIALS'); });"
+          ] } }]
+        },
+        {
+          "name": "POST /auth/refresh (rotates token)",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "noauth" },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/refresh",
+            "body": { "mode": "raw", "raw": "{\n  \"refresh_token\": \"{{citizenRefreshToken}}\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.response.to.have.status(200);",
+            "const b = pm.response.json();",
+            "pm.collectionVariables.set('citizenToken', b.access_token);",
+            "pm.collectionVariables.set('citizenRefreshToken', b.refresh_token);"
+          ] } }]
+        },
+        {
+          "name": "POST /auth/logout",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "noauth" },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/logout",
+            "body": { "mode": "raw", "raw": "{\n  \"refresh_token\": \"{{citizenRefreshToken}}\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('204', () => pm.response.to.have.status(204));"
+          ] } }]
+        },
+        {
+          "name": "POST /auth/refresh (after logout -> 401)",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "noauth" },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/refresh",
+            "body": { "mode": "raw", "raw": "{\n  \"refresh_token\": \"{{citizenRefreshToken}}\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('401 INVALID_REFRESH_TOKEN', () => { pm.response.to.have.status(401); pm.expect(pm.response.json().error.code).to.eql('INVALID_REFRESH_TOKEN'); });"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Users",
+      "item": [
+        {
+          "name": "GET /users/me",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }] },
+            "url": "{{baseUrl}}/users/me"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 without password_hash', () => { pm.response.to.have.status(200); pm.expect(pm.response.json()).to.not.have.property('password_hash'); });"
+          ] } }]
+        },
+        {
+          "name": "GET /users/me (no token -> 401)",
+          "request": { "method": "GET", "auth": { "type": "noauth" }, "url": "{{baseUrl}}/users/me" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('401', () => pm.response.to.have.status(401));"
+          ] } }]
+        },
+        {
+          "name": "PUT /users/me",
+          "request": {
+            "method": "PUT",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/users/me",
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Ayesha Rahman\",\n  \"phone\": \"+8801799999999\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 updated', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().name).to.eql('Ayesha Rahman'); });"
+          ] } }]
+        },
+        {
+          "name": "POST /users/me/device-token",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/users/me/device-token",
+            "body": { "mode": "raw", "raw": "{\n  \"fcm_token\": \"postman-fcm-token-{{$timestamp}}\",\n  \"platform\": \"android\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200', () => pm.response.to.have.status(200));"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Reports",
+      "item": [
+        {
+          "name": "POST /reports (create -> 201)",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/reports",
+            "body": { "mode": "raw", "raw": "{\n  \"client_uuid\": \"{{clientUuid}}\",\n  \"category\": \"fire\",\n  \"description\": \"Fire in a garment factory on the second floor, smoke visible.\",\n  \"lat\": 23.8103,\n  \"lng\": 90.4125\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('201 created', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]));",
+            "pm.collectionVariables.set('reportId', pm.response.json().id);"
+          ] } }]
+        },
+        {
+          "name": "POST /reports (same client_uuid -> 200, same report)",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/reports",
+            "body": { "mode": "raw", "raw": "{\n  \"client_uuid\": \"{{clientUuid}}\",\n  \"category\": \"fire\",\n  \"description\": \"Fire in a garment factory on the second floor, smoke visible.\",\n  \"lat\": 23.8103,\n  \"lng\": 90.4125\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 idempotent', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('reportId')); });"
+          ] } }]
+        },
+        {
+          "name": "POST /reports (invalid lat -> 400)",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/reports",
+            "body": { "mode": "raw", "raw": "{\n  \"client_uuid\": \"{{$guid}}\",\n  \"category\": \"fire\",\n  \"description\": \"Coordinates out of range test.\",\n  \"lat\": 120,\n  \"lng\": 90.4\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('400 VALIDATION_ERROR', () => { pm.response.to.have.status(400); pm.expect(pm.response.json().error.code).to.eql('VALIDATION_ERROR'); });"
+          ] } }]
+        },
+        {
+          "name": "GET /reports/mine",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }] },
+            "url": { "raw": "{{baseUrl}}/reports/mine?limit=20&offset=0", "host": ["{{baseUrl}}"], "path": ["reports", "mine"], "query": [{ "key": "limit", "value": "20" }, { "key": "offset", "value": "0" }] }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 list', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().data).to.be.an('array'); });"
+          ] } }]
+        },
+        {
+          "name": "GET /reports/:id (owner)",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }] },
+            "url": "{{baseUrl}}/reports/{{reportId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 with status history', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().status_history[0].new_status).to.eql('submitted'); });"
+          ] } }]
+        },
+        {
+          "name": "GET /reports/:id (other citizen -> 403)",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{citizen2Token}}", "type": "string" }] },
+            "url": "{{baseUrl}}/reports/{{reportId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('403', () => pm.response.to.have.status(403));"
+          ] } }]
+        },
+        {
+          "name": "GET /reports/:id (admin)",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] },
+            "url": "{{baseUrl}}/reports/{{reportId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200', () => pm.response.to.have.status(200));"
+          ] } }]
+        },
+        {
+          "name": "GET /reports/assigned (approved volunteer)",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{volunteerToken}}", "type": "string" }] },
+            "url": "{{baseUrl}}/reports/assigned"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 with seeded assignment', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().data.length).to.be.above(0); });",
+            "const first = pm.response.json().data[0];",
+            "if (first) pm.collectionVariables.set('assignedReportId', first.id);"
+          ] } }]
+        },
+        {
+          "name": "GET /reports/:id (assigned volunteer)",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{volunteerToken}}", "type": "string" }] },
+            "url": "{{baseUrl}}/reports/{{assignedReportId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200', () => pm.response.to.have.status(200));"
+          ] } }]
+        },
+        {
+          "name": "GET /reports/assigned (unapproved volunteer -> 403)",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{pendingVolunteerToken}}", "type": "string" }] },
+            "url": "{{baseUrl}}/reports/assigned"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('403 VOLUNTEER_NOT_APPROVED', () => { pm.response.to.have.status(403); pm.expect(pm.response.json().error.code).to.eql('VOLUNTEER_NOT_APPROVED'); });"
+          ] } }]
+        },
+        {
+          "name": "GET /reports/assigned (citizen -> 403)",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }] },
+            "url": "{{baseUrl}}/reports/assigned"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('403 FORBIDDEN', () => { pm.response.to.have.status(403); pm.expect(pm.response.json().error.code).to.eql('FORBIDDEN'); });"
+          ] } }]
+        },
+        {
+          "name": "POST /reports/:id/images",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }] },
+            "url": "{{baseUrl}}/reports/{{reportId}}/images",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "images", "type": "file", "src": [], "description": "Select 1-5 JPEG/PNG/WebP files (max 5 MB each)" }
+              ]
+            }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('201 images stored', () => { pm.response.to.have.status(201); pm.expect(pm.response.json().images[0].url).to.match(/^\\/uploads\\//); });"
+          ] } }]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+node_modules
+npm-debug.log
+uploads
+logs
+tests
+.env
+.env.*
+*.json.bak
+firebase-service-account*.json
+*service-account*.json
+Dockerfile
+docker-compose.yml
