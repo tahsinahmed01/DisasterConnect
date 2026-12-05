@@ -40,11 +40,15 @@ class ApiErrorParser @Inject constructor(
         }
         val code = parsed?.error?.code
         val message = parsed?.error?.message ?: when (statusCode) {
+            400 -> "Invalid request. Please check your inputs."
             401 -> "Session expired. Please sign in again."
             403 -> "You are not permitted to perform this action."
             404 -> "Requested resource was not found."
             409 -> "This resource conflicts with an existing record."
+            413 -> "Uploaded file exceeds the 5 MB size limit."
+            415 -> "Unsupported file format. Only JPEG, PNG, and WebP are allowed."
             429 -> "Too many requests. Please wait a moment and try again."
+            503 -> "Server database is temporarily unavailable."
             else -> "Request failed (HTTP $statusCode)."
         }
         return ParsedApiError(

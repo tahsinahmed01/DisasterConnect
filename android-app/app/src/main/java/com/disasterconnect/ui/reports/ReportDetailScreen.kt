@@ -44,6 +44,7 @@ import com.disasterconnect.domain.model.SyncState
 import com.disasterconnect.ui.components.ErrorBanner
 import com.disasterconnect.ui.components.ReportStatusBadge
 import com.disasterconnect.ui.components.SyncStateBadge
+import com.disasterconnect.ui.components.formatTimestamp
 import com.disasterconnect.ui.theme.DisasterConnectTheme
 
 @Composable
@@ -185,7 +186,7 @@ fun ReportDetailContent(
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
-                        text = "Created: ${report.createdAt}",
+                        text = "Created: ${formatTimestamp(report.createdAt)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -250,7 +251,7 @@ fun ReportDetailContent(
                                 text = if (report.serverId == null) {
                                     "Status history will load once the report syncs."
                                 } else {
-                                    "Submitted (${report.createdAt})"
+                                    "Submitted (${formatTimestamp(report.createdAt)})"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -264,7 +265,7 @@ fun ReportDetailContent(
                                     entry.newStatus.label
                                 }
                                 Text(
-                                    text = "$transition • ${entry.createdAt}",
+                                    text = "$transition • ${formatTimestamp(entry.createdAt)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Medium
                                 )

@@ -183,6 +183,10 @@ class ReportRepository @Inject constructor(
                     lastError = null
                 )
             )
+            if (detail.images.isNotEmpty()) {
+                reportDao.deleteSyncedImagesForReport(existing.localId)
+                reportDao.insertImages(detail.images.map { it.toEntity(existing.localId) })
+            }
         }
         detail.statusHistory.map { it.toDomain() }
     }.recoverCatching { throwable ->

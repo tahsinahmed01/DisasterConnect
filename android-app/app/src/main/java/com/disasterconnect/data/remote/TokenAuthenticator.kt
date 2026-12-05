@@ -1,9 +1,11 @@
 package com.disasterconnect.data.remote
 
+import com.disasterconnect.data.local.dao.UserDao
 import com.disasterconnect.data.remote.api.AuthApi
 import com.disasterconnect.data.remote.dto.RefreshRequestDto
 import com.disasterconnect.data.security.TokenStore
 import javax.inject.Inject
+import kotlinx.coroutines.runBlocking
 import okhttp3.Authenticator
 import okhttp3.Request
 import okhttp3.Response
@@ -11,7 +13,8 @@ import okhttp3.Route
 
 class TokenAuthenticator @Inject constructor(
     private val tokenStore: TokenStore,
-    private val authApi: AuthApi
+    private val authApi: AuthApi,
+    private val userDao: UserDao
 ) : Authenticator {
 
     private val lock = Any()
@@ -61,6 +64,9 @@ class TokenAuthenticator @Inject constructor(
                     refreshToken = tokens.refreshToken,
                     userId = tokens.user.id
                 )
+                runBlocking {
+                    userDao.upsert(tokens.user.toEntity())
+                }
                 response.request.newBuilder()
                     .header("Authorization", "Bearer ${tokens.accessToken}")
                     .build()
