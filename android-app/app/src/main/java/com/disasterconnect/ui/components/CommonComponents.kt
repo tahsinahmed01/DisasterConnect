@@ -1,0 +1,158 @@
+package com.disasterconnect.ui.components
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.disasterconnect.domain.model.ReportStatus
+import com.disasterconnect.domain.model.SyncState
+import com.disasterconnect.ui.theme.EmergencyRed
+import com.disasterconnect.ui.theme.EmergencyRedContainer
+import com.disasterconnect.ui.theme.InfoBlue
+import com.disasterconnect.ui.theme.InfoBlueContainer
+import com.disasterconnect.ui.theme.OnEmergencyRedContainer
+import com.disasterconnect.ui.theme.SafeGreen
+import com.disasterconnect.ui.theme.SafeGreenContainer
+import com.disasterconnect.ui.theme.WarningAmber
+import com.disasterconnect.ui.theme.WarningAmberContainer
+
+@Composable
+fun SyncStateBadge(
+    syncState: SyncState,
+    modifier: Modifier = Modifier
+) {
+    val (bg, fg, icon) = when (syncState) {
+        SyncState.PENDING -> Triple(WarningAmberContainer, WarningAmber, Icons.Outlined.CloudOff)
+        SyncState.SYNCING -> Triple(InfoBlueContainer, InfoBlue, Icons.Outlined.CloudSync)
+        SyncState.SYNCED -> Triple(SafeGreenContainer, SafeGreen, Icons.Outlined.CloudDone)
+        SyncState.FAILED -> Triple(EmergencyRedContainer, EmergencyRed, Icons.Outlined.ErrorOutline)
+    }
+
+    Surface(
+        modifier = modifier,
+        color = bg,
+        shape = MaterialTheme.shapes.small
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = syncState.label,
+                tint = fg,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = syncState.name,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = fg
+            )
+        }
+    }
+}
+
+@Composable
+fun ReportStatusBadge(
+    status: ReportStatus,
+    modifier: Modifier = Modifier
+) {
+    val (bg, fg) = when (status) {
+        ReportStatus.SUBMITTED -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+        ReportStatus.UNDER_REVIEW -> InfoBlueContainer to InfoBlue
+        ReportStatus.ASSIGNED, ReportStatus.IN_PROGRESS -> WarningAmberContainer to WarningAmber
+        ReportStatus.RESOLVED -> SafeGreenContainer to SafeGreen
+        ReportStatus.REJECTED, ReportStatus.FLAGGED -> EmergencyRedContainer to EmergencyRed
+    }
+
+    Surface(
+        modifier = modifier,
+        color = bg,
+        shape = MaterialTheme.shapes.small
+    ) {
+        Text(
+            text = status.label,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Medium,
+            color = fg
+        )
+    }
+}
+
+@Composable
+fun SafetyDisclaimerBanner(modifier: Modifier = Modifier) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = WarningAmberContainer.copy(alpha = 0.65f)
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.WarningAmber,
+                contentDescription = "Safety Notice",
+                tint = WarningAmber
+            )
+            Text(
+                text = "This app does not replace official emergency services.",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFF4A2500)
+            )
+        }
+    }
+}
+
+@Composable
+fun ErrorBanner(
+    message: String,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = EmergencyRedContainer)
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.ErrorOutline,
+                contentDescription = "Error",
+                tint = EmergencyRed
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = OnEmergencyRedContainer
+            )
+        }
+    }
+}

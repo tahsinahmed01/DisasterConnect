@@ -1,0 +1,101 @@
+package com.disasterconnect.domain.model
+
+enum class UserRole(val apiValue: String, val label: String) {
+    CITIZEN("citizen", "Citizen"),
+    VOLUNTEER("volunteer", "Volunteer"),
+    ADMIN("admin", "Admin");
+
+    companion object {
+        fun fromApi(value: String): UserRole =
+            entries.firstOrNull { it.apiValue.equals(value, ignoreCase = true) } ?: CITIZEN
+    }
+}
+
+enum class ReportCategory(val apiValue: String, val label: String) {
+    FLOOD("flood", "Flood"),
+    FIRE("fire", "Fire"),
+    MEDICAL("medical", "Medical"),
+    ROAD_BLOCKAGE("road_blockage", "Road Blockage"),
+    MISSING_PERSON("missing_person", "Missing Person"),
+    OTHER("other", "Other");
+
+    companion object {
+        fun fromApi(value: String): ReportCategory =
+            entries.firstOrNull { it.apiValue.equals(value, ignoreCase = true) } ?: OTHER
+    }
+}
+
+enum class ReportStatus(val apiValue: String, val label: String) {
+    SUBMITTED("submitted", "Submitted"),
+    UNDER_REVIEW("under_review", "Under Review"),
+    ASSIGNED("assigned", "Assigned"),
+    IN_PROGRESS("in_progress", "In Progress"),
+    RESOLVED("resolved", "Resolved"),
+    REJECTED("rejected", "Rejected"),
+    FLAGGED("flagged", "Flagged");
+
+    companion object {
+        fun fromApi(value: String): ReportStatus =
+            entries.firstOrNull { it.apiValue.equals(value, ignoreCase = true) } ?: SUBMITTED
+    }
+}
+
+enum class SyncState(val label: String) {
+    PENDING("Pending Sync"),
+    SYNCING("Syncing"),
+    SYNCED("Synced"),
+    FAILED("Sync Failed");
+
+    companion object {
+        fun fromName(value: String): SyncState =
+            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: PENDING
+    }
+}
+
+data class User(
+    val id: String,
+    val name: String,
+    val email: String,
+    val phone: String?,
+    val role: UserRole,
+    val isApproved: Boolean,
+    val createdAt: String
+)
+
+data class ReportImage(
+    val localId: Long,
+    val serverId: String?,
+    val reportLocalId: Long,
+    val localUri: String?,
+    val remoteUrl: String?,
+    val createdAt: String
+)
+
+data class Report(
+    val localId: Long,
+    val serverId: String?,
+    val clientUuid: String,
+    val userId: String?,
+    val category: ReportCategory,
+    val description: String,
+    val latitude: Double,
+    val longitude: Double,
+    val priorityScore: Int,
+    val status: ReportStatus,
+    val syncState: SyncState,
+    val retryCount: Int,
+    val createdAt: String,
+    val updatedAt: String,
+    val assignedVolunteerId: String?,
+    val isFlagged: Boolean,
+    val lastError: String?
+)
+
+data class StatusHistoryEntry(
+    val id: String,
+    val changedBy: String?,
+    val oldStatus: ReportStatus?,
+    val newStatus: ReportStatus,
+    val note: String?,
+    val createdAt: String
+)

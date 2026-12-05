@@ -1,0 +1,1 @@
+# DisasterConnect ProGuard rules
