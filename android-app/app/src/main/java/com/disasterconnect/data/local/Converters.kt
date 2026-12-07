@@ -1,6 +1,8 @@
 package com.disasterconnect.data.local
 
 import androidx.room.TypeConverter
+import com.disasterconnect.domain.model.AnnouncementSeverity
+import com.disasterconnect.domain.model.FacilityType
 import com.disasterconnect.domain.model.ReportCategory
 import com.disasterconnect.domain.model.ReportStatus
 import com.disasterconnect.domain.model.SyncState
@@ -30,4 +32,17 @@ class Converters {
 
     @TypeConverter
     fun toSyncState(value: String): SyncState = SyncState.fromName(value)
+
+    @TypeConverter
+    fun fromFacilityType(type: FacilityType): String = type.apiValue
+
+    @TypeConverter
+    fun toFacilityType(value: String): FacilityType = FacilityType.fromApi(value)
+
+    @TypeConverter
+    fun fromAnnouncementSeverity(severity: AnnouncementSeverity): String = severity.apiValue
+
+    @TypeConverter
+    fun toAnnouncementSeverity(value: String): AnnouncementSeverity =
+        AnnouncementSeverity.fromApi(value)
 }

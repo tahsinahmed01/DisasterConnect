@@ -1,16 +1,24 @@
 package com.disasterconnect.ui.reports
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -31,11 +39,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import com.disasterconnect.data.repository.ReportRepository
 import com.disasterconnect.domain.model.Report
 import com.disasterconnect.domain.model.ReportCategory
 import com.disasterconnect.domain.model.ReportStatus
@@ -45,6 +57,7 @@ import com.disasterconnect.ui.components.ErrorBanner
 import com.disasterconnect.ui.components.ReportStatusBadge
 import com.disasterconnect.ui.components.SyncStateBadge
 import com.disasterconnect.ui.components.formatTimestamp
+import com.disasterconnect.ui.components.reportStatusColors
 import com.disasterconnect.ui.theme.DisasterConnectTheme
 
 @Composable
@@ -118,10 +131,13 @@ fun ReportDetailContent(
             }
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ReportStatusBadge(status = report.status)
+                if (report.isFlagged && report.status != ReportStatus.FLAGGED) {
+                    ReportStatusBadge(status = ReportStatus.FLAGGED)
+                }
                 Text(
                     text = "Priority: ${report.priorityScore}",
                     style = MaterialTheme.typography.labelMedium,
@@ -208,7 +224,7 @@ fun ReportDetailContent(
             OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = "Images (${uiState.images.size})",
@@ -217,16 +233,26 @@ fun ReportDetailContent(
                     )
                     if (uiState.images.isEmpty()) {
                         Text(
-                            text = "No images attached (image upload arrives in Phase 2).",
+                            text = "No images attached to this report.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
-                        uiState.images.forEach { img ->
-                            Text(
-                                text = img.remoteUrl ?: img.localUri ?: "Image #${img.localId}",
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(vertical = 2.dp)
+                        ) {
+                            items(uiState.images, key = { it.localId }) { img ->
+                                val model = ReportRepository.resolveImageUrl(img.remoteUrl ?: img.localUri)
+                                AsyncImage(
+                                    model = model,
+                                    contentDescription = "Report photo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(96.dp)
+                                        .clip(MaterialTheme.shapes.medium)
+                                )
+                            }
                         }
                     }
                 }
@@ -235,10 +261,10 @@ fun ReportDetailContent(
             OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Status History",
+                        text = "Status Timeline",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -247,38 +273,98 @@ fun ReportDetailContent(
                             CircularProgressIndicator(modifier = Modifier.size(20.dp))
                         }
                         uiState.statusHistory.isEmpty() -> {
-                            Text(
-                                text = if (report.serverId == null) {
-                                    "Status history will load once the report syncs."
+                            val fallbackEntry = StatusHistoryEntry(
+                                id = "local-submitted",
+                                changedBy = null,
+                                oldStatus = null,
+                                newStatus = report.status,
+                                note = if (report.serverId == null) {
+                                    "Saved locally; full history syncs once uploaded."
                                 } else {
-                                    "Submitted (${formatTimestamp(report.createdAt)})"
+                                    "Report submitted"
                                 },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                createdAt = report.createdAt
                             )
+                            StatusTimeline(entries = listOf(fallbackEntry))
                         }
                         else -> {
-                            uiState.statusHistory.forEach { entry ->
-                                val transition = if (entry.oldStatus != null) {
-                                    "${entry.oldStatus.label} -> ${entry.newStatus.label}"
-                                } else {
-                                    entry.newStatus.label
-                                }
-                                Text(
-                                    text = "$transition • ${formatTimestamp(entry.createdAt)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                if (!entry.note.isNullOrBlank()) {
-                                    Text(
-                                        text = entry.note,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(2.dp))
-                            }
+                            StatusTimeline(entries = uiState.statusHistory)
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusTimeline(entries: List<StatusHistoryEntry>) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        entries.forEachIndexed { index, entry ->
+            val (_, dotColor) = reportStatusColors(entry.newStatus)
+            val isLast = index == entries.lastIndex
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(24.dp)
+                        .fillMaxHeight(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .background(dotColor, CircleShape)
+                    )
+                    if (!isLast) {
+                        Box(
+                            modifier = Modifier
+                                .width(2.dp)
+                                .weight(1f)
+                                .padding(vertical = 3.dp)
+                                .background(MaterialTheme.colorScheme.outlineVariant)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(bottom = if (isLast) 0.dp else 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ReportStatusBadge(status = entry.newStatus)
+                        Text(
+                            text = formatTimestamp(entry.createdAt),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (entry.oldStatus != null) {
+                        Text(
+                            text = "${entry.oldStatus.label} -> ${entry.newStatus.label}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    if (!entry.note.isNullOrBlank()) {
+                        Text(
+                            text = entry.note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -298,26 +384,26 @@ private fun ReportDetailScreenPreview() {
                     clientUuid = "123e4567-e89b-12d3-a456-426614174000",
                     userId = "u-1",
                     category = ReportCategory.ROAD_BLOCKAGE,
-                    description = "Fallen power lines and debris blocking main Sylhet highway.",
-                    latitude = 24.8949,
-                    longitude = 91.8687,
-                    priorityScore = 5,
-                    status = ReportStatus.UNDER_REVIEW,
+                    description = "Main feeder road near Kumarpara blocked by uprooted banyan tree.",
+                    latitude = 24.8965,
+                    longitude = 91.8781,
+                    priorityScore = 60,
+                    status = ReportStatus.IN_PROGRESS,
                     syncState = SyncState.SYNCED,
                     retryCount = 0,
                     createdAt = "2026-12-05T10:00:00Z",
-                    updatedAt = "2026-12-05T10:15:00Z",
-                    assignedVolunteerId = null,
+                    updatedAt = "2026-12-05T10:45:00Z",
+                    assignedVolunteerId = "vol-1",
                     isFlagged = false,
                     lastError = null
                 ),
                 statusHistory = listOf(
                     StatusHistoryEntry(
                         id = "h-1",
-                        changedBy = null,
+                        changedBy = "u-1",
                         oldStatus = null,
                         newStatus = ReportStatus.SUBMITTED,
-                        note = "Report created",
+                        note = "Report submitted",
                         createdAt = "2026-12-05T10:00:00Z"
                     ),
                     StatusHistoryEntry(
@@ -325,8 +411,24 @@ private fun ReportDetailScreenPreview() {
                         changedBy = "admin-1",
                         oldStatus = ReportStatus.SUBMITTED,
                         newStatus = ReportStatus.UNDER_REVIEW,
-                        note = "Dispatched for verification",
+                        note = "Verified by coordinator",
                         createdAt = "2026-12-05T10:15:00Z"
+                    ),
+                    StatusHistoryEntry(
+                        id = "h-3",
+                        changedBy = "vol-1",
+                        oldStatus = ReportStatus.UNDER_REVIEW,
+                        newStatus = ReportStatus.ASSIGNED,
+                        note = "Volunteer team dispatched",
+                        createdAt = "2026-12-05T10:30:00Z"
+                    ),
+                    StatusHistoryEntry(
+                        id = "h-4",
+                        changedBy = "vol-1",
+                        oldStatus = ReportStatus.ASSIGNED,
+                        newStatus = ReportStatus.IN_PROGRESS,
+                        note = "Clearing road with emergency crew",
+                        createdAt = "2026-12-05T10:45:00Z"
                     )
                 )
             ),

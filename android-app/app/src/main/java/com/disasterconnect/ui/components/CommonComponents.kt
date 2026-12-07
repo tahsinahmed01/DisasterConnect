@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.disasterconnect.domain.model.AnnouncementSeverity
+import com.disasterconnect.domain.model.FacilityType
 import com.disasterconnect.domain.model.ReportStatus
 import com.disasterconnect.domain.model.SyncState
 import com.disasterconnect.ui.theme.EmergencyRed
@@ -34,6 +36,7 @@ import com.disasterconnect.ui.theme.SafeGreen
 import com.disasterconnect.ui.theme.SafeGreenContainer
 import com.disasterconnect.ui.theme.WarningAmber
 import com.disasterconnect.ui.theme.WarningAmberContainer
+import java.util.Locale
 
 @Composable
 fun SyncStateBadge(
@@ -74,17 +77,20 @@ fun SyncStateBadge(
 }
 
 @Composable
+fun reportStatusColors(status: ReportStatus): Pair<Color, Color> = when (status) {
+    ReportStatus.SUBMITTED -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+    ReportStatus.UNDER_REVIEW -> InfoBlueContainer to InfoBlue
+    ReportStatus.ASSIGNED, ReportStatus.IN_PROGRESS -> WarningAmberContainer to WarningAmber
+    ReportStatus.RESOLVED -> SafeGreenContainer to SafeGreen
+    ReportStatus.REJECTED, ReportStatus.FLAGGED -> EmergencyRedContainer to EmergencyRed
+}
+
+@Composable
 fun ReportStatusBadge(
     status: ReportStatus,
     modifier: Modifier = Modifier
 ) {
-    val (bg, fg) = when (status) {
-        ReportStatus.SUBMITTED -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
-        ReportStatus.UNDER_REVIEW -> InfoBlueContainer to InfoBlue
-        ReportStatus.ASSIGNED, ReportStatus.IN_PROGRESS -> WarningAmberContainer to WarningAmber
-        ReportStatus.RESOLVED -> SafeGreenContainer to SafeGreen
-        ReportStatus.REJECTED, ReportStatus.FLAGGED -> EmergencyRedContainer to EmergencyRed
-    }
+    val (bg, fg) = reportStatusColors(status)
 
     Surface(
         modifier = modifier,
@@ -98,6 +104,67 @@ fun ReportStatusBadge(
             fontWeight = FontWeight.Medium,
             color = fg
         )
+    }
+}
+
+@Composable
+fun FacilityTypeBadge(
+    type: FacilityType,
+    modifier: Modifier = Modifier
+) {
+    val (bg, fg) = when (type) {
+        FacilityType.SHELTER -> SafeGreenContainer to SafeGreen
+        FacilityType.HOSPITAL -> EmergencyRedContainer to EmergencyRed
+        FacilityType.RELIEF_CENTER -> InfoBlueContainer to InfoBlue
+    }
+
+    Surface(
+        modifier = modifier,
+        color = bg,
+        shape = MaterialTheme.shapes.small
+    ) {
+        Text(
+            text = type.label,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = fg
+        )
+    }
+}
+
+@Composable
+fun AnnouncementSeverityBadge(
+    severity: AnnouncementSeverity,
+    modifier: Modifier = Modifier
+) {
+    val (bg, fg) = when (severity) {
+        AnnouncementSeverity.CRITICAL -> EmergencyRedContainer to EmergencyRed
+        AnnouncementSeverity.WARNING -> WarningAmberContainer to WarningAmber
+        AnnouncementSeverity.INFO -> InfoBlueContainer to InfoBlue
+    }
+
+    Surface(
+        modifier = modifier,
+        color = bg,
+        shape = MaterialTheme.shapes.small
+    ) {
+        Text(
+            text = severity.label.uppercase(Locale.US),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = fg
+        )
+    }
+}
+
+fun formatDistance(distanceMeters: Double?): String {
+    if (distanceMeters == null) return "Distance unknown"
+    return if (distanceMeters < 1000.0) {
+        "${distanceMeters.toInt()} m"
+    } else {
+        String.format(Locale.US, "%.1f km", distanceMeters / 1000.0)
     }
 }
 

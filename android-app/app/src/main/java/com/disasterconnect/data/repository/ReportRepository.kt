@@ -1,7 +1,9 @@
 package com.disasterconnect.data.repository
 
+import com.disasterconnect.BuildConfig
 import com.disasterconnect.data.local.dao.ReportDao
 import com.disasterconnect.data.local.entity.ReportEntity
+import com.disasterconnect.data.local.entity.ReportImageEntity
 import com.disasterconnect.data.remote.ApiErrorParser
 import com.disasterconnect.data.remote.api.DisasterConnectApi
 import com.disasterconnect.data.remote.dto.CreateReportRequestDto
@@ -15,6 +17,7 @@ import com.disasterconnect.domain.model.ReportImage
 import com.disasterconnect.domain.model.ReportStatus
 import com.disasterconnect.domain.model.StatusHistoryEntry
 import com.disasterconnect.domain.model.SyncState
+import java.io.File
 import java.io.IOException
 import java.time.Instant
 import java.util.UUID
@@ -22,6 +25,17 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
+
+data class ReportSubmissionResult(
+    val localId: Long,
+    val syncedReport: Boolean,
+    val uploadedImages: Int,
+    val totalImages: Int,
+    val warningMessage: String? = null
+)
 
 @Singleton
 class ReportRepository @Inject constructor(
@@ -41,16 +55,18 @@ class ReportRepository @Inject constructor(
 
     /**
      * Offline-first creation:
-     * 1) Always persists into Room first with a client-generated UUID and PENDING state.
-     * 2) Immediately attempts POST /reports; if online, transitions to SYNCED with serverId.
-     * 3) If offline or network fails, leaves the row PENDING without losing data.
+     * 1) Always persists the report & local image paths into Room first.
+     * 2) Attempts POST /reports; once synced with a serverId, uploads pending compressed images.
+     * 3) If offline or network fails, keeps rows in Room without losing data.
      */
     suspend fun createReport(
         category: ReportCategory,
         description: String,
         latitude: Double,
-        longitude: Double
-    ): Result<Long> = runCatching {
+        longitude: Double,
+        localImagePaths: List<String> = emptyList(),
+        onProgress: (String) -> Unit = {}
+    ): Result<ReportSubmissionResult> = runCatching {
         val nowIso = Instant.now().toString()
         val clientUuid = UUID.randomUUID().toString()
         val userId = tokenStore.getUserId()
@@ -70,78 +86,161 @@ class ReportRepository @Inject constructor(
             updatedAt = nowIso
         )
 
+        onProgress("Saving report locally...")
         val localId = reportDao.insertReport(localEntity)
-        syncSingleReport(localId)
-        localId
+
+        if (localImagePaths.isNotEmpty()) {
+            val pendingImages = localImagePaths.take(MAX_REPORT_IMAGES).map { path ->
+                ReportImageEntity(
+                    reportLocalId = localId,
+                    localUri = path,
+                    remoteUrl = null,
+                    createdAt = nowIso
+                )
+            }
+            reportDao.insertImages(pendingImages)
+        }
+
+        val synced = syncSingleReport(localId, onProgress)
+        val remainingPending = reportDao.getPendingImagesForReport(localId).size
+        val uploadedCount = (localImagePaths.take(MAX_REPORT_IMAGES).size - remainingPending).coerceAtLeast(0)
+        val latestReport = reportDao.getReportByLocalId(localId)
+
+        ReportSubmissionResult(
+            localId = localId,
+            syncedReport = synced,
+            uploadedImages = uploadedCount,
+            totalImages = localImagePaths.take(MAX_REPORT_IMAGES).size,
+            warningMessage = latestReport?.lastError
+        )
     }
 
-    suspend fun syncSingleReport(localId: Long): Boolean {
+    suspend fun syncSingleReport(
+        localId: Long,
+        onProgress: (String) -> Unit = {}
+    ): Boolean {
         val current = reportDao.getReportByLocalId(localId) ?: return false
-        if (current.syncState == SyncState.SYNCED) return true
+        var serverId = current.serverId
 
-        reportDao.updateSyncState(localId, SyncState.SYNCING, null)
+        if (current.syncState != SyncState.SYNCED || serverId == null) {
+            onProgress("Submitting report to server...")
+            reportDao.updateSyncState(localId, SyncState.SYNCING, null)
 
-        return try {
-            val response = api.createReport(
-                CreateReportRequestDto(
-                    clientUuid = current.clientUuid,
-                    category = current.category.apiValue,
-                    description = current.description,
-                    lat = current.latitude,
-                    lng = current.longitude
+            val syncedRemote = try {
+                val response = api.createReport(
+                    CreateReportRequestDto(
+                        clientUuid = current.clientUuid,
+                        category = current.category.apiValue,
+                        description = current.description,
+                        lat = current.latitude,
+                        lng = current.longitude
+                    )
                 )
-            )
-            if (response.isSuccessful) {
-                val remote = response.body()
-                if (remote != null) {
-                    upsertRemoteReport(remote)
-                    true
+                if (response.isSuccessful) {
+                    val remote = response.body()
+                    if (remote != null) {
+                        upsertRemoteReport(remote)
+                        serverId = remote.id
+                        true
+                    } else {
+                        reportDao.updateReport(
+                            current.copy(
+                                syncState = SyncState.PENDING,
+                                retryCount = current.retryCount + 1,
+                                lastError = "Empty server response"
+                            )
+                        )
+                        false
+                    }
                 } else {
+                    val parsed = errorParser.parseHttpBody(
+                        statusCode = response.code(),
+                        rawBody = response.errorBody()?.string()
+                    )
+                    val nextState = if (response.code() in 400..499 && response.code() != 429 && response.code() != 401) {
+                        SyncState.FAILED
+                    } else {
+                        SyncState.PENDING
+                    }
                     reportDao.updateReport(
                         current.copy(
-                            syncState = SyncState.PENDING,
+                            syncState = nextState,
                             retryCount = current.retryCount + 1,
-                            lastError = "Empty server response"
+                            lastError = parsed.message
                         )
                     )
                     false
                 }
-            } else {
-                val parsed = errorParser.parseHttpBody(
-                    statusCode = response.code(),
-                    rawBody = response.errorBody()?.string()
-                )
-                val nextState = if (response.code() in 400..499 && response.code() != 429 && response.code() != 401) {
-                    SyncState.FAILED
-                } else {
-                    SyncState.PENDING
-                }
+            } catch (io: IOException) {
                 reportDao.updateReport(
                     current.copy(
-                        syncState = nextState,
+                        syncState = SyncState.PENDING,
                         retryCount = current.retryCount + 1,
-                        lastError = parsed.message
+                        lastError = "Offline — queued for sync"
+                    )
+                )
+                false
+            } catch (t: Throwable) {
+                reportDao.updateReport(
+                    current.copy(
+                        syncState = SyncState.PENDING,
+                        retryCount = current.retryCount + 1,
+                        lastError = errorParser.parse(t).message
                     )
                 )
                 false
             }
-        } catch (io: IOException) {
-            reportDao.updateReport(
-                current.copy(
-                    syncState = SyncState.PENDING,
-                    retryCount = current.retryCount + 1,
-                    lastError = "Offline — queued for sync"
+
+            if (!syncedRemote) return false
+        }
+
+        val resolvedServerId = serverId ?: return false
+        return uploadPendingImages(localId, resolvedServerId, onProgress)
+    }
+
+    private suspend fun uploadPendingImages(
+        localId: Long,
+        serverId: String,
+        onProgress: (String) -> Unit
+    ): Boolean {
+        val pendingImages = reportDao.getPendingImagesForReport(localId)
+        if (pendingImages.isEmpty()) return true
+
+        val filesWithMedia = pendingImages.mapNotNull { entity ->
+            val path = entity.localUri ?: return@mapNotNull null
+            val file = File(path.removePrefix("file://"))
+            if (!file.exists()) return@mapNotNull null
+            file
+        }
+
+        if (filesWithMedia.isEmpty()) {
+            reportDao.deletePendingImagesForReport(localId)
+            return true
+        }
+
+        onProgress("Uploading ${filesWithMedia.size} photo(s)...")
+        return try {
+            val parts = filesWithMedia.map { file ->
+                val mimeType = when (file.extension.lowercase()) {
+                    "png" -> "image/png"
+                    "webp" -> "image/webp"
+                    else -> "image/jpeg"
+                }
+                MultipartBody.Part.createFormData(
+                    name = "images",
+                    filename = file.name,
+                    body = file.asRequestBody(mimeType.toMediaType())
                 )
-            )
-            false
+            }
+            val uploaded = api.uploadReportImages(serverId, parts)
+            reportDao.deletePendingImagesForReport(localId)
+            reportDao.insertImages(uploaded.images.map { it.toEntity(localId) })
+            reportDao.updateSyncState(localId, SyncState.SYNCED, null)
+            onProgress("Uploaded ${uploaded.images.size} photo(s).")
+            true
         } catch (t: Throwable) {
-            reportDao.updateReport(
-                current.copy(
-                    syncState = SyncState.PENDING,
-                    retryCount = current.retryCount + 1,
-                    lastError = errorParser.parse(t).message
-                )
-            )
+            val message = "Report saved, image upload pending: ${errorParser.parse(t).message}"
+            reportDao.updateSyncState(localId, SyncState.SYNCED, message)
             false
         }
     }
@@ -205,6 +304,24 @@ class ReportRepository @Inject constructor(
         if (remote.images.isNotEmpty()) {
             reportDao.deleteSyncedImagesForReport(localId)
             reportDao.insertImages(remote.images.map { it.toEntity(localId) })
+        }
+    }
+
+    companion object {
+        const val MAX_REPORT_IMAGES = 5
+
+        fun resolveImageUrl(pathOrUrl: String?): String? {
+            if (pathOrUrl.isNullOrBlank()) return null
+            if (pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://") || pathOrUrl.startsWith("file://")) {
+                return pathOrUrl
+            }
+            val file = File(pathOrUrl)
+            if (file.isAbsolute && file.exists()) {
+                return pathOrUrl
+            }
+            val base = BuildConfig.API_BASE_URL.trimEnd('/')
+            val normalizedPath = if (pathOrUrl.startsWith('/')) pathOrUrl else "/$pathOrUrl"
+            return "$base$normalizedPath"
         }
     }
 }

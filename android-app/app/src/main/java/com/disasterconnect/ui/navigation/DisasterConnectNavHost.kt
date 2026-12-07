@@ -21,8 +21,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.disasterconnect.ui.announcements.AnnouncementsScreen
 import com.disasterconnect.ui.auth.LoginScreen
 import com.disasterconnect.ui.auth.RegisterScreen
+import com.disasterconnect.ui.facilities.NearbyFacilitiesScreen
 import com.disasterconnect.ui.home.HomeScreen
 import com.disasterconnect.ui.profile.ProfileScreen
 import com.disasterconnect.ui.reports.CreateReportScreen
@@ -37,6 +39,8 @@ private object Routes {
     const val PROFILE = "profile"
     const val CREATE_REPORT = "create_report"
     const val MY_REPORTS = "my_reports"
+    const val FACILITIES = "facilities"
+    const val ANNOUNCEMENTS = "announcements"
     const val REPORT_DETAIL = "report_detail/{localId}"
 
     fun reportDetail(localId: Long): String = "report_detail/$localId"
@@ -115,7 +119,21 @@ fun DisasterConnectNavHost(
             HomeScreen(
                 onReportEmergency = { navController.navigate(Routes.CREATE_REPORT) },
                 onOpenMyReports = { navController.navigate(Routes.MY_REPORTS) },
+                onOpenFacilities = { navController.navigate(Routes.FACILITIES) },
+                onOpenAnnouncements = { navController.navigate(Routes.ANNOUNCEMENTS) },
                 onOpenProfile = { navController.navigate(Routes.PROFILE) }
+            )
+        }
+
+        composable(Routes.FACILITIES) {
+            NearbyFacilitiesScreen(
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Routes.ANNOUNCEMENTS) {
+            AnnouncementsScreen(
+                onNavigateBack = { navController.popBackStack() }
             )
         }
 

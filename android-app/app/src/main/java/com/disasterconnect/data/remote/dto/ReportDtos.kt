@@ -83,8 +83,15 @@ data class ReportDetailDto(
     @SerialName("updated_at")
     val updatedAt: String,
     val images: List<ReportImageDto> = emptyList(),
+    @SerialName("image_urls")
+    val imageUrls: List<String> = emptyList(),
     @SerialName("status_history")
     val statusHistory: List<StatusHistoryEntryDto> = emptyList()
+)
+
+@Serializable
+data class UploadImagesResponseDto(
+    val images: List<ReportImageDto>
 )
 
 @Serializable

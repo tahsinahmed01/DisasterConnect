@@ -2,7 +2,11 @@ package com.disasterconnect.di
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.disasterconnect.data.local.DisasterConnectDatabase
+import com.disasterconnect.data.local.dao.AnnouncementDao
+import com.disasterconnect.data.local.dao.FacilityDao
 import com.disasterconnect.data.local.dao.ReportDao
 import com.disasterconnect.data.local.dao.UserDao
 import dagger.Module
@@ -16,6 +20,43 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
 
+    private val MIGRATION_1_2 = object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS facilities (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    type TEXT NOT NULL,
+                    latitude REAL NOT NULL,
+                    longitude REAL NOT NULL,
+                    address TEXT,
+                    capacity INTEGER,
+                    phone TEXT,
+                    is_active INTEGER NOT NULL,
+                    distance_meters REAL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS announcements (
+                    id TEXT NOT NULL PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    body TEXT NOT NULL,
+                    severity TEXT NOT NULL,
+                    created_by TEXT,
+                    is_published INTEGER NOT NULL,
+                    published_at TEXT,
+                    created_at TEXT NOT NULL
+                )
+                """.trimIndent()
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): DisasterConnectDatabase =
@@ -23,11 +64,19 @@ object DatabaseModule {
             context,
             DisasterConnectDatabase::class.java,
             "disasterconnect.db"
-        ).build()
+        )
+            .addMigrations(MIGRATION_1_2)
+            .build()
 
     @Provides
     fun provideUserDao(db: DisasterConnectDatabase): UserDao = db.userDao()
 
     @Provides
     fun provideReportDao(db: DisasterConnectDatabase): ReportDao = db.reportDao()
+
+    @Provides
+    fun provideFacilityDao(db: DisasterConnectDatabase): FacilityDao = db.facilityDao()
+
+    @Provides
+    fun provideAnnouncementDao(db: DisasterConnectDatabase): AnnouncementDao = db.announcementDao()
 }

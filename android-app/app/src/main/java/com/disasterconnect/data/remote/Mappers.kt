@@ -1,12 +1,18 @@
 package com.disasterconnect.data.remote
 
+import com.disasterconnect.data.local.entity.AnnouncementEntity
+import com.disasterconnect.data.local.entity.FacilityEntity
 import com.disasterconnect.data.local.entity.ReportEntity
 import com.disasterconnect.data.local.entity.ReportImageEntity
 import com.disasterconnect.data.local.entity.UserEntity
+import com.disasterconnect.data.remote.dto.AnnouncementDto
+import com.disasterconnect.data.remote.dto.FacilityDto
 import com.disasterconnect.data.remote.dto.ReportDto
 import com.disasterconnect.data.remote.dto.ReportImageDto
 import com.disasterconnect.data.remote.dto.StatusHistoryEntryDto
 import com.disasterconnect.data.remote.dto.UserDto
+import com.disasterconnect.domain.model.AnnouncementSeverity
+import com.disasterconnect.domain.model.FacilityType
 import com.disasterconnect.domain.model.ReportCategory
 import com.disasterconnect.domain.model.ReportStatus
 import com.disasterconnect.domain.model.StatusHistoryEntry
@@ -68,5 +74,31 @@ fun StatusHistoryEntryDto.toDomain(): StatusHistoryEntry = StatusHistoryEntry(
     oldStatus = oldStatus?.let { ReportStatus.fromApi(it) },
     newStatus = ReportStatus.fromApi(newStatus),
     note = note,
+    createdAt = createdAt
+)
+
+fun FacilityDto.toEntity(overrideDistanceMeters: Double? = distanceM): FacilityEntity = FacilityEntity(
+    id = id,
+    name = name,
+    type = FacilityType.fromApi(type),
+    latitude = lat,
+    longitude = lng,
+    address = address,
+    capacity = capacity,
+    phone = phone,
+    isActive = isActive,
+    distanceMeters = overrideDistanceMeters,
+    createdAt = createdAt,
+    updatedAt = updatedAt
+)
+
+fun AnnouncementDto.toEntity(): AnnouncementEntity = AnnouncementEntity(
+    id = id,
+    title = title,
+    body = body,
+    severity = AnnouncementSeverity.fromApi(severity),
+    createdBy = createdBy,
+    isPublished = isPublished,
+    publishedAt = publishedAt,
     createdAt = createdAt
 )

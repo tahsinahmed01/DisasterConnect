@@ -99,3 +99,51 @@ data class StatusHistoryEntry(
     val note: String?,
     val createdAt: String
 )
+
+enum class FacilityType(val apiValue: String, val label: String) {
+    SHELTER("shelter", "Shelter"),
+    HOSPITAL("hospital", "Hospital"),
+    RELIEF_CENTER("relief_center", "Relief Center");
+
+    companion object {
+        fun fromApi(value: String): FacilityType =
+            entries.firstOrNull { it.apiValue.equals(value, ignoreCase = true) } ?: SHELTER
+    }
+}
+
+enum class AnnouncementSeverity(val apiValue: String, val label: String) {
+    INFO("info", "Info"),
+    WARNING("warning", "Warning"),
+    CRITICAL("critical", "Critical");
+
+    companion object {
+        fun fromApi(value: String): AnnouncementSeverity =
+            entries.firstOrNull { it.apiValue.equals(value, ignoreCase = true) } ?: INFO
+    }
+}
+
+data class Facility(
+    val id: String,
+    val name: String,
+    val type: FacilityType,
+    val latitude: Double,
+    val longitude: Double,
+    val address: String?,
+    val capacity: Int?,
+    val phone: String?,
+    val isActive: Boolean,
+    val distanceMeters: Double?,
+    val createdAt: String,
+    val updatedAt: String
+)
+
+data class Announcement(
+    val id: String,
+    val title: String,
+    val body: String,
+    val severity: AnnouncementSeverity,
+    val createdBy: String?,
+    val isPublished: Boolean,
+    val publishedAt: String?,
+    val createdAt: String
+)

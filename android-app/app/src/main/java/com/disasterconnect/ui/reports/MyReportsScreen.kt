@@ -223,7 +223,15 @@ private fun ReportCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ReportStatusBadge(status = report.status)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ReportStatusBadge(status = report.status)
+                    if (report.isFlagged && report.status != ReportStatus.FLAGGED) {
+                        ReportStatusBadge(status = ReportStatus.FLAGGED)
+                    }
+                }
                 Text(
                     text = "%.4f, %.4f".format(report.latitude, report.longitude),
                     style = MaterialTheme.typography.labelSmall,

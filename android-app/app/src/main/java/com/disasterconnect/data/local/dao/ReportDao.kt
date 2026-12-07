@@ -47,6 +47,12 @@ interface ReportDao {
     @Query("DELETE FROM report_images WHERE report_local_id = :reportLocalId AND server_id IS NOT NULL")
     suspend fun deleteSyncedImagesForReport(reportLocalId: Long)
 
+    @Query("SELECT * FROM report_images WHERE report_local_id = :reportLocalId AND server_id IS NULL ORDER BY local_id ASC")
+    suspend fun getPendingImagesForReport(reportLocalId: Long): List<ReportImageEntity>
+
+    @Query("DELETE FROM report_images WHERE report_local_id = :reportLocalId AND server_id IS NULL")
+    suspend fun deletePendingImagesForReport(reportLocalId: Long)
+
     @Query("DELETE FROM reports")
     suspend fun clearAll()
 }
