@@ -13,6 +13,7 @@ const reportsRoutes = require('./modules/reports/reports.routes');
 const facilitiesRoutes = require('./modules/facilities/facilities.routes');
 const announcementsRoutes = require('./modules/announcements/announcements.routes');
 const adminRoutes = require('./modules/admin/admin.routes');
+const syncRoutes = require('./modules/sync/sync.routes');
 
 const app = express();
 
@@ -59,6 +60,7 @@ app.use('/reports', reportsRoutes);
 app.use('/facilities', facilitiesRoutes);
 app.use('/announcements', announcementsRoutes);
 app.use('/admin', adminRoutes);
+app.use('/sync', syncRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

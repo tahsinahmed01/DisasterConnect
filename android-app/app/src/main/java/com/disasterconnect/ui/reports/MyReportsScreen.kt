@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.ReportOff
 import androidx.compose.material3.Button
@@ -27,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -61,6 +63,7 @@ fun MyReportsScreen(
     MyReportsContent(
         uiState = uiState,
         onRefresh = viewModel::refreshAndSync,
+        onRetryReport = viewModel::retryFailedReport,
         onCreateReport = onCreateReport,
         onReportClick = onReportClick,
         onNavigateBack = onNavigateBack
@@ -72,6 +75,7 @@ fun MyReportsScreen(
 fun MyReportsContent(
     uiState: MyReportsUiState,
     onRefresh: () -> Unit,
+    onRetryReport: (Long) -> Unit,
     onCreateReport: () -> Unit,
     onReportClick: (Long) -> Unit,
     onNavigateBack: () -> Unit
@@ -175,7 +179,8 @@ fun MyReportsContent(
                         ) { report ->
                             ReportCard(
                                 report = report,
-                                onClick = { onReportClick(report.localId) }
+                                onClick = { onReportClick(report.localId) },
+                                onRetry = { onRetryReport(report.localId) }
                             )
                         }
                     }
@@ -188,7 +193,8 @@ fun MyReportsContent(
 @Composable
 private fun ReportCard(
     report: Report,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onRetry: () -> Unit
 ) {
     ElevatedCard(
         onClick = onClick,
@@ -237,6 +243,33 @@ private fun ReportCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+
+            if (report.syncState == SyncState.FAILED) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = report.lastError ?: "Sync failed after ${report.retryCount} attempts.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
+                    OutlinedButton(onClick = onRetry) {
+                        Icon(
+                            imageVector = Icons.Outlined.CloudUpload,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text("Retry")
+                    }
+                }
             }
         }
     }
@@ -287,10 +320,30 @@ private fun MyReportsScreenPreview() {
                         assignedVolunteerId = null,
                         isFlagged = false,
                         lastError = "Offline — queued for sync"
+                    ),
+                    Report(
+                        localId = 3L,
+                        serverId = null,
+                        clientUuid = "uuid-3",
+                        userId = "u-1",
+                        category = ReportCategory.FIRE,
+                        description = "Electrical fire near Zindabazar market.",
+                        latitude = 24.8962,
+                        longitude = 91.8705,
+                        priorityScore = 0,
+                        status = ReportStatus.SUBMITTED,
+                        syncState = SyncState.FAILED,
+                        retryCount = 5,
+                        createdAt = "2026-12-05T10:40:00Z",
+                        updatedAt = "2026-12-05T10:45:00Z",
+                        assignedVolunteerId = null,
+                        isFlagged = false,
+                        lastError = "Server unreachable after 5 attempts"
                     )
                 )
             ),
             onRefresh = {},
+            onRetryReport = {},
             onCreateReport = {},
             onReportClick = {},
             onNavigateBack = {}
@@ -305,6 +358,7 @@ private fun MyReportsEmptyPreview() {
         MyReportsContent(
             uiState = MyReportsUiState(hasLoadedRoom = true, reports = emptyList()),
             onRefresh = {},
+            onRetryReport = {},
             onCreateReport = {},
             onReportClick = {},
             onNavigateBack = {}

@@ -1,19 +1,47 @@
 package com.disasterconnect
 
 import android.app.Application
+import androidx.hilt.work.HiltWorkerFactory
+import androidx.work.Configuration
+import com.disasterconnect.core.network.NetworkMonitor
+import com.disasterconnect.data.sync.SyncScheduler
 import dagger.hilt.android.HiltAndroidApp
 import java.io.File
-import org.osmdroid.config.Configuration
+import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import org.osmdroid.config.Configuration as OsmConfiguration
 
 @HiltAndroidApp
-class DisasterConnectApp : Application() {
+class DisasterConnectApp : Application(), Configuration.Provider {
+
+    @Inject
+    lateinit var workerFactory: HiltWorkerFactory
+
+    @Inject
+    lateinit var networkMonitor: NetworkMonitor
+
+    @Inject
+    lateinit var syncScheduler: SyncScheduler
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
+            .setWorkerFactory(workerFactory)
+            .build()
+
     override fun onCreate() {
         super.onCreate()
         initOsmdroid()
+        observeNetworkForSync()
     }
 
     private fun initOsmdroid() {
-        val osmdroidConfig = Configuration.getInstance()
+        val osmdroidConfig = OsmConfiguration.getInstance()
         osmdroidConfig.load(this, getSharedPreferences("osmdroid_prefs", MODE_PRIVATE))
         osmdroidConfig.userAgentValue = "${BuildConfig.APPLICATION_ID}/${BuildConfig.VERSION_NAME}"
 
@@ -21,5 +49,21 @@ class DisasterConnectApp : Application() {
         val tileCache = File(basePath, "tiles").apply { mkdirs() }
         osmdroidConfig.osmdroidBasePath = basePath
         osmdroidConfig.osmdroidTileCache = tileCache
+    }
+
+    private fun observeNetworkForSync() {
+        // Trigger sync automatically on app start
+        syncScheduler.enqueueSync(replaceExisting = false)
+
+        // Trigger sync automatically whenever connectivity transitions back to online
+        appScope.launch {
+            networkMonitor.isOnline
+                .drop(1)
+                .collect { online ->
+                    if (online) {
+                        syncScheduler.enqueueSync(replaceExisting = true)
+                    }
+                }
+        }
     }
 }

@@ -24,8 +24,14 @@ interface ReportDao {
     @Query("SELECT * FROM reports WHERE client_uuid = :clientUuid LIMIT 1")
     suspend fun getReportByClientUuid(clientUuid: String): ReportEntity?
 
-    @Query("SELECT * FROM reports WHERE sync_state IN (:states) ORDER BY created_at ASC")
+    @Query("SELECT * FROM reports WHERE sync_state IN (:states) ORDER BY created_at ASC, local_id ASC")
     suspend fun getReportsBySyncStates(states: List<SyncState>): List<ReportEntity>
+
+    @Query("SELECT * FROM reports WHERE server_id IS NOT NULL AND local_id IN (SELECT DISTINCT report_local_id FROM report_images WHERE server_id IS NULL)")
+    suspend fun getSyncedReportsWithPendingImages(): List<ReportEntity>
+
+    @Query("UPDATE reports SET sync_state = 'PENDING', retry_count = 0, last_error = NULL WHERE local_id = :localId")
+    suspend fun resetReportForRetry(localId: Long)
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertReport(report: ReportEntity): Long

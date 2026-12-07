@@ -1,6 +1,7 @@
 package com.disasterconnect.data.repository
 
 import com.disasterconnect.BuildConfig
+import com.disasterconnect.core.network.NetworkMonitor
 import com.disasterconnect.data.local.dao.ReportDao
 import com.disasterconnect.data.local.entity.ReportEntity
 import com.disasterconnect.data.local.entity.ReportImageEntity
@@ -8,9 +9,12 @@ import com.disasterconnect.data.remote.ApiErrorParser
 import com.disasterconnect.data.remote.api.DisasterConnectApi
 import com.disasterconnect.data.remote.dto.CreateReportRequestDto
 import com.disasterconnect.data.remote.dto.ReportDto
+import com.disasterconnect.data.remote.dto.SyncReportItemRequestDto
+import com.disasterconnect.data.remote.dto.SyncReportsRequestDto
 import com.disasterconnect.data.remote.toDomain
 import com.disasterconnect.data.remote.toEntity
 import com.disasterconnect.data.security.TokenStore
+import com.disasterconnect.data.sync.SyncScheduler
 import com.disasterconnect.domain.model.Report
 import com.disasterconnect.domain.model.ReportCategory
 import com.disasterconnect.domain.model.ReportImage
@@ -25,6 +29,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.asRequestBody
@@ -37,13 +43,23 @@ data class ReportSubmissionResult(
     val warningMessage: String? = null
 )
 
+data class BatchSyncOutcome(
+    val syncedCount: Int,
+    val failedCount: Int,
+    val shouldRetry: Boolean
+)
+
 @Singleton
 class ReportRepository @Inject constructor(
     private val reportDao: ReportDao,
     private val api: DisasterConnectApi,
     private val tokenStore: TokenStore,
-    private val errorParser: ApiErrorParser
+    private val errorParser: ApiErrorParser,
+    private val networkMonitor: NetworkMonitor,
+    private val syncScheduler: SyncScheduler
 ) {
+    private val syncMutex = Mutex()
+
     fun observeMyReports(): Flow<List<Report>> =
         reportDao.observeAllReports().map { list -> list.map { it.toDomain() } }
 
@@ -56,8 +72,8 @@ class ReportRepository @Inject constructor(
     /**
      * Offline-first creation:
      * 1) Always persists the report & local image paths into Room first.
-     * 2) Attempts POST /reports; once synced with a serverId, uploads pending compressed images.
-     * 3) If offline or network fails, keeps rows in Room without losing data.
+     * 2) Enqueues WorkManager SyncWorker immediately so background/reconnection sync is guaranteed.
+     * 3) If online right now, attempts immediate sync & image upload for instant UI feedback.
      */
     suspend fun createReport(
         category: ReportCategory,
@@ -101,7 +117,16 @@ class ReportRepository @Inject constructor(
             reportDao.insertImages(pendingImages)
         }
 
-        val synced = syncSingleReport(localId, onProgress)
+        // Always enqueue WorkManager so offline or killed-app reports sync automatically.
+        syncScheduler.enqueueSync(replaceExisting = false)
+
+        val synced = if (networkMonitor.isCurrentlyOnline()) {
+            syncSingleReport(localId, onProgress)
+        } else {
+            onProgress("Offline — saved locally, queued for sync.")
+            false
+        }
+
         val remainingPending = reportDao.getPendingImagesForReport(localId).size
         val uploadedCount = (localImagePaths.take(MAX_REPORT_IMAGES).size - remainingPending).coerceAtLeast(0)
         val latestReport = reportDao.getReportByLocalId(localId)
@@ -115,11 +140,187 @@ class ReportRepository @Inject constructor(
         )
     }
 
+    /**
+     * Batch sync used by SyncWorker and manual refresh:
+     * - Queries PENDING and FAILED reports oldest-first from Room.
+     * - Marks them SYNCING and posts to POST /sync/reports.
+     * - Marks created/already_exists as SYNCED + stores serverId + uploads pending images.
+     * - On network/server failure, increments retryCount and marks FAILED after MAX_RETRY_ATTEMPTS (5).
+     */
+    suspend fun syncBatchPendingReports(
+        onProgress: (String) -> Unit = {}
+    ): BatchSyncOutcome = syncMutex.withLock {
+        val pendingReports = reportDao.getReportsBySyncStates(listOf(SyncState.PENDING, SyncState.FAILED))
+        var syncedCount = 0
+        var failedCount = 0
+        var shouldRetry = false
+
+        if (pendingReports.isNotEmpty()) {
+            pendingReports.forEach { report ->
+                reportDao.updateSyncState(report.localId, SyncState.SYNCING, null)
+            }
+
+            val byUuid = pendingReports.associateBy { it.clientUuid }
+            val requestBody = SyncReportsRequestDto(
+                reports = pendingReports.map { report ->
+                    SyncReportItemRequestDto(
+                        clientUuid = report.clientUuid,
+                        category = report.category.apiValue,
+                        description = report.description,
+                        latitude = report.latitude,
+                        longitude = report.longitude,
+                        createdAtClient = report.createdAt
+                    )
+                }
+            )
+
+            try {
+                val response = api.syncReports(requestBody)
+                if (response.isSuccessful && response.body() != null) {
+                    val results = response.body()!!.results
+                    for (item in results) {
+                        val uuid = item.clientUuid ?: continue
+                        val local = byUuid[uuid] ?: continue
+                        when (item.status) {
+                            "created", "already_exists" -> {
+                                val serverId = item.serverId
+                                if (!serverId.isNullOrBlank()) {
+                                    reportDao.updateReport(
+                                        local.copy(
+                                            serverId = serverId,
+                                            syncState = SyncState.SYNCED,
+                                            lastError = null,
+                                            updatedAt = Instant.now().toString()
+                                        )
+                                    )
+                                    syncedCount++
+                                    val imagesOk = uploadPendingImages(local.localId, serverId, onProgress)
+                                    if (!imagesOk) {
+                                        shouldRetry = true
+                                    }
+                                } else {
+                                    val nextRetry = local.retryCount + 1
+                                    val nextState = if (nextRetry >= MAX_RETRY_ATTEMPTS) SyncState.FAILED else SyncState.PENDING
+                                    reportDao.updateReport(
+                                        local.copy(
+                                            syncState = nextState,
+                                            retryCount = nextRetry,
+                                            lastError = "Missing server_id in sync response"
+                                        )
+                                    )
+                                    if (nextState == SyncState.PENDING) shouldRetry = true else failedCount++
+                                }
+                            }
+
+                            "invalid" -> {
+                                reportDao.updateReport(
+                                    local.copy(
+                                        syncState = SyncState.FAILED,
+                                        retryCount = local.retryCount + 1,
+                                        lastError = item.reason ?: "Validation failed on server"
+                                    )
+                                )
+                                failedCount++
+                            }
+
+                            else -> {
+                                val nextRetry = local.retryCount + 1
+                                val nextState = if (nextRetry >= MAX_RETRY_ATTEMPTS) SyncState.FAILED else SyncState.PENDING
+                                reportDao.updateReport(
+                                    local.copy(
+                                        syncState = nextState,
+                                        retryCount = nextRetry,
+                                        lastError = item.reason ?: "Unknown sync status: ${item.status}"
+                                    )
+                                )
+                                if (nextState == SyncState.PENDING) shouldRetry = true else failedCount++
+                            }
+                        }
+                    }
+                } else {
+                    val parsed = errorParser.parseHttpBody(
+                        statusCode = response.code(),
+                        rawBody = response.errorBody()?.string()
+                    )
+                    val isPermanentClientError =
+                        response.code() in 400..499 && response.code() != 429 && response.code() != 401
+                    for (local in pendingReports) {
+                        val nextRetry = local.retryCount + 1
+                        val nextState = if (isPermanentClientError || nextRetry >= MAX_RETRY_ATTEMPTS) {
+                            SyncState.FAILED
+                        } else {
+                            SyncState.PENDING
+                        }
+                        reportDao.updateReport(
+                            local.copy(
+                                syncState = nextState,
+                                retryCount = nextRetry,
+                                lastError = parsed.message
+                            )
+                        )
+                        if (nextState == SyncState.PENDING) shouldRetry = true else failedCount++
+                    }
+                }
+            } catch (io: IOException) {
+                for (local in pendingReports) {
+                    val nextRetry = local.retryCount + 1
+                    val nextState = if (nextRetry >= MAX_RETRY_ATTEMPTS) SyncState.FAILED else SyncState.PENDING
+                    reportDao.updateReport(
+                        local.copy(
+                            syncState = nextState,
+                            retryCount = nextRetry,
+                            lastError = "Offline — queued for sync"
+                        )
+                    )
+                    if (nextState == SyncState.PENDING) shouldRetry = true else failedCount++
+                }
+            } catch (t: Throwable) {
+                val msg = errorParser.parse(t).message
+                for (local in pendingReports) {
+                    val nextRetry = local.retryCount + 1
+                    val nextState = if (nextRetry >= MAX_RETRY_ATTEMPTS) SyncState.FAILED else SyncState.PENDING
+                    reportDao.updateReport(
+                        local.copy(
+                            syncState = nextState,
+                            retryCount = nextRetry,
+                            lastError = msg
+                        )
+                    )
+                    if (nextState == SyncState.PENDING) shouldRetry = true else failedCount++
+                }
+            }
+        }
+
+        // Also upload any remaining local images for reports that already have a serverId
+        val reportsWithPendingImages = reportDao.getSyncedReportsWithPendingImages()
+        for (report in reportsWithPendingImages) {
+            val serverId = report.serverId ?: continue
+            val ok = uploadPendingImages(report.localId, serverId, onProgress)
+            if (!ok) shouldRetry = true
+        }
+
+        BatchSyncOutcome(
+            syncedCount = syncedCount,
+            failedCount = failedCount,
+            shouldRetry = shouldRetry
+        )
+    }
+
+    suspend fun retryFailedReport(localId: Long): Boolean {
+        reportDao.resetReportForRetry(localId)
+        syncScheduler.enqueueSync(replaceExisting = true)
+        return if (networkMonitor.isCurrentlyOnline()) {
+            syncSingleReport(localId)
+        } else {
+            false
+        }
+    }
+
     suspend fun syncSingleReport(
         localId: Long,
         onProgress: (String) -> Unit = {}
-    ): Boolean {
-        val current = reportDao.getReportByLocalId(localId) ?: return false
+    ): Boolean = syncMutex.withLock {
+        val current = reportDao.getReportByLocalId(localId) ?: return@withLock false
         var serverId = current.serverId
 
         if (current.syncState != SyncState.SYNCED || serverId == null) {
@@ -143,10 +344,12 @@ class ReportRepository @Inject constructor(
                         serverId = remote.id
                         true
                     } else {
+                        val nextRetry = current.retryCount + 1
+                        val nextState = if (nextRetry >= MAX_RETRY_ATTEMPTS) SyncState.FAILED else SyncState.PENDING
                         reportDao.updateReport(
                             current.copy(
-                                syncState = SyncState.PENDING,
-                                retryCount = current.retryCount + 1,
+                                syncState = nextState,
+                                retryCount = nextRetry,
                                 lastError = "Empty server response"
                             )
                         )
@@ -157,7 +360,11 @@ class ReportRepository @Inject constructor(
                         statusCode = response.code(),
                         rawBody = response.errorBody()?.string()
                     )
-                    val nextState = if (response.code() in 400..499 && response.code() != 429 && response.code() != 401) {
+                    val nextRetry = current.retryCount + 1
+                    val nextState = if (
+                        (response.code() in 400..499 && response.code() != 429 && response.code() != 401) ||
+                        nextRetry >= MAX_RETRY_ATTEMPTS
+                    ) {
                         SyncState.FAILED
                     } else {
                         SyncState.PENDING
@@ -165,37 +372,41 @@ class ReportRepository @Inject constructor(
                     reportDao.updateReport(
                         current.copy(
                             syncState = nextState,
-                            retryCount = current.retryCount + 1,
+                            retryCount = nextRetry,
                             lastError = parsed.message
                         )
                     )
                     false
                 }
             } catch (io: IOException) {
+                val nextRetry = current.retryCount + 1
+                val nextState = if (nextRetry >= MAX_RETRY_ATTEMPTS) SyncState.FAILED else SyncState.PENDING
                 reportDao.updateReport(
                     current.copy(
-                        syncState = SyncState.PENDING,
-                        retryCount = current.retryCount + 1,
+                        syncState = nextState,
+                        retryCount = nextRetry,
                         lastError = "Offline — queued for sync"
                     )
                 )
                 false
             } catch (t: Throwable) {
+                val nextRetry = current.retryCount + 1
+                val nextState = if (nextRetry >= MAX_RETRY_ATTEMPTS) SyncState.FAILED else SyncState.PENDING
                 reportDao.updateReport(
                     current.copy(
-                        syncState = SyncState.PENDING,
-                        retryCount = current.retryCount + 1,
+                        syncState = nextState,
+                        retryCount = nextRetry,
                         lastError = errorParser.parse(t).message
                     )
                 )
                 false
             }
 
-            if (!syncedRemote) return false
+            if (!syncedRemote) return@withLock false
         }
 
-        val resolvedServerId = serverId ?: return false
-        return uploadPendingImages(localId, resolvedServerId, onProgress)
+        val resolvedServerId = serverId ?: return@withLock false
+        uploadPendingImages(localId, resolvedServerId, onProgress)
     }
 
     private suspend fun uploadPendingImages(
@@ -245,19 +456,10 @@ class ReportRepository @Inject constructor(
         }
     }
 
-    suspend fun syncPendingReports(): Int {
-        val pending = reportDao.getReportsBySyncStates(listOf(SyncState.PENDING, SyncState.FAILED))
-        var syncedCount = 0
-        for (item in pending) {
-            if (syncSingleReport(item.localId)) {
-                syncedCount++
-            }
-        }
-        return syncedCount
-    }
+    suspend fun syncPendingReports(): Int = syncBatchPendingReports().syncedCount
 
     suspend fun refreshMyReportsFromServer(): Result<Unit> = runCatching {
-        syncPendingReports()
+        syncBatchPendingReports()
         val remoteList = api.getMyReports(limit = 50, offset = 0)
         for (remote in remoteList.data) {
             upsertRemoteReport(remote)
@@ -309,6 +511,7 @@ class ReportRepository @Inject constructor(
 
     companion object {
         const val MAX_REPORT_IMAGES = 5
+        const val MAX_RETRY_ATTEMPTS = 5
 
         fun resolveImageUrl(pathOrUrl: String?): String? {
             if (pathOrUrl.isNullOrBlank()) return null

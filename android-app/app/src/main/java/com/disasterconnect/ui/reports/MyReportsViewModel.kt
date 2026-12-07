@@ -61,4 +61,14 @@ class MyReportsViewModel @Inject constructor(
             isRefreshing.value = false
         }
     }
+
+    fun retryFailedReport(localId: Long) {
+        viewModelScope.launch {
+            syncError.value = null
+            val ok = reportRepository.retryFailedReport(localId)
+            if (!ok) {
+                syncError.value = "Retry queued — will sync automatically when connected."
+            }
+        }
+    }
 }

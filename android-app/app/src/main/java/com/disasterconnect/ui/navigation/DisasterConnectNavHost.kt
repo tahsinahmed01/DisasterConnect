@@ -1,5 +1,6 @@
 package com.disasterconnect.ui.navigation
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -24,6 +25,7 @@ import androidx.navigation.navArgument
 import com.disasterconnect.ui.announcements.AnnouncementsScreen
 import com.disasterconnect.ui.auth.LoginScreen
 import com.disasterconnect.ui.auth.RegisterScreen
+import com.disasterconnect.ui.components.OfflineBanner
 import com.disasterconnect.ui.facilities.NearbyFacilitiesScreen
 import com.disasterconnect.ui.home.HomeScreen
 import com.disasterconnect.ui.profile.ProfileScreen
@@ -52,6 +54,7 @@ fun DisasterConnectNavHost(
 ) {
     val navController = rememberNavController()
     val startupDestination by startupViewModel.startupDestination.collectAsStateWithLifecycle()
+    val isOnline by startupViewModel.isOnline.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         startupViewModel.sessionExpiredEvents.collect {
@@ -61,10 +64,16 @@ fun DisasterConnectNavHost(
         }
     }
 
-    NavHost(
-        navController = navController,
-        startDestination = Routes.SPLASH
-    ) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(visible = !isOnline) {
+            OfflineBanner()
+        }
+
+        NavHost(
+            navController = navController,
+            startDestination = Routes.SPLASH,
+            modifier = Modifier.weight(1f)
+        ) {
         composable(Routes.SPLASH) {
             LaunchedEffect(startupDestination) {
                 when (startupDestination) {
@@ -176,6 +185,7 @@ fun DisasterConnectNavHost(
             ReportDetailScreen(
                 onNavigateBack = { navController.popBackStack() }
             )
+        }
         }
     }
 }

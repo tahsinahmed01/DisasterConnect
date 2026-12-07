@@ -7,6 +7,8 @@ import com.disasterconnect.data.remote.dto.NearbyFacilityListDto
 import com.disasterconnect.data.remote.dto.ReportDetailDto
 import com.disasterconnect.data.remote.dto.ReportDto
 import com.disasterconnect.data.remote.dto.ReportListDto
+import com.disasterconnect.data.remote.dto.SyncReportsRequestDto
+import com.disasterconnect.data.remote.dto.SyncReportsResponseDto
 import com.disasterconnect.data.remote.dto.UpdateMeRequestDto
 import com.disasterconnect.data.remote.dto.UploadImagesResponseDto
 import com.disasterconnect.data.remote.dto.UserDto
@@ -30,6 +32,9 @@ interface DisasterConnectApi {
 
     @POST("reports")
     suspend fun createReport(@Body request: CreateReportRequestDto): Response<ReportDto>
+
+    @POST("sync/reports")
+    suspend fun syncReports(@Body request: SyncReportsRequestDto): Response<SyncReportsResponseDto>
 
     @Multipart
     @POST("reports/{id}/images")
