@@ -1,6 +1,24 @@
 const db = require('../../db/pool');
 const AppError = require('../../utils/AppError');
 const { MAX_FILES } = require('../../middleware/upload.middleware');
+const { findProbableDuplicate } = require('./duplicate');
+
+// Validated status workflow transitions:
+// submitted -> under_review -> assigned -> in_progress -> resolved
+// flagged -> under_review | rejected
+// Admins may also transition any non-terminal status to 'rejected' or 'flagged'.
+const BASE_TRANSITIONS = {
+  submitted: ['under_review'],
+  under_review: ['assigned'],
+  assigned: ['in_progress'],
+  in_progress: ['resolved'],
+  flagged: ['under_review', 'rejected'],
+  resolved: [],
+  rejected: [],
+};
+
+const TERMINAL_STATUSES = new Set(['resolved', 'rejected']);
+const ADMIN_ONLY_TARGET_STATUSES = new Set(['under_review', 'assigned', 'rejected', 'flagged']);
 
 // Report columns as exposed by the API, with images aggregated as JSON.
 const REPORT_SELECT = `
@@ -41,6 +59,23 @@ async function createReport(user, { client_uuid: clientUuid, category, descripti
          VALUES ($1, $2, NULL, $3, 'Report submitted')`,
         [report.id, user.id, report.status],
       );
+
+      const duplicate = await findProbableDuplicate(client, {
+        category,
+        lat,
+        lng,
+        excludeReportId: report.id,
+      });
+
+      if (duplicate) {
+        await client.query('UPDATE reports SET is_flagged = TRUE WHERE id = $1', [report.id]);
+        await client.query(
+          `INSERT INTO report_status_history (report_id, changed_by, old_status, new_status, note)
+           VALUES ($1, NULL, $2, $2, 'Probable duplicate')`,
+          [report.id, report.status],
+        );
+      }
+
       return { id: report.id, created: true };
     }
 
@@ -102,7 +137,88 @@ async function getReportDetail(user, id) {
      FROM report_status_history WHERE report_id = $1 ORDER BY created_at, id`,
     [id],
   );
-  return { ...report, status_history: rows };
+  return {
+    ...report,
+    image_urls: (report.images || []).map((img) => img.url),
+    status_history: rows,
+  };
+}
+
+function isTransitionAllowed(role, currentStatus, nextStatus) {
+  const standardAllowed = BASE_TRANSITIONS[currentStatus] || [];
+  if (standardAllowed.includes(nextStatus)) return true;
+  if (role === 'admin' && !TERMINAL_STATUSES.has(currentStatus) && (nextStatus === 'rejected' || nextStatus === 'flagged')) {
+    return true;
+  }
+  return false;
+}
+
+async function updateReportStatus(user, id, { status: nextStatus, note, volunteer_id: volunteerId }) {
+  await db.withTransaction(async (client) => {
+    const { rows } = await client.query(
+      'SELECT id, status, assigned_volunteer_id, is_flagged FROM reports WHERE id = $1 FOR UPDATE',
+      [id],
+    );
+    const report = rows[0];
+    if (!report) throw AppError.notFound('Report not found');
+
+    if (user.role !== 'admin') {
+      if (ADMIN_ONLY_TARGET_STATUSES.has(nextStatus)) {
+        throw AppError.forbidden(`Only an admin can transition a report to "${nextStatus}"`);
+      }
+      if (report.assigned_volunteer_id !== user.id) {
+        throw AppError.forbidden('You can only update reports assigned to you');
+      }
+    }
+
+    if (!isTransitionAllowed(user.role, report.status, nextStatus)) {
+      throw AppError.badRequest(
+        `Invalid status transition from "${report.status}" to "${nextStatus}"`,
+        'INVALID_STATUS_TRANSITION',
+      );
+    }
+
+    let nextVolunteerId = report.assigned_volunteer_id;
+    if (nextStatus === 'assigned') {
+      const targetVolunteerId = volunteerId || report.assigned_volunteer_id;
+      if (!targetVolunteerId) {
+        throw AppError.badRequest('volunteer_id is required when assigning a report');
+      }
+      const vol = await client.query('SELECT id, role, is_approved FROM users WHERE id = $1', [targetVolunteerId]);
+      if (!vol.rows[0]) throw AppError.notFound('Target volunteer user not found');
+      if (vol.rows[0].role !== 'volunteer' || !vol.rows[0].is_approved) {
+        throw AppError.badRequest('Target user must be an approved volunteer');
+      }
+      nextVolunteerId = targetVolunteerId;
+
+      await client.query(
+        `INSERT INTO assignments (report_id, volunteer_id)
+         VALUES ($1, $2)
+         ON CONFLICT (report_id)
+         DO UPDATE SET volunteer_id = EXCLUDED.volunteer_id, accepted_at = NOW()`,
+        [id, nextVolunteerId],
+      );
+    }
+
+    const nextFlagged = nextStatus === 'flagged' ? true : report.is_flagged;
+
+    await client.query(
+      `UPDATE reports
+       SET status = $2,
+           assigned_volunteer_id = $3,
+           is_flagged = $4
+       WHERE id = $1`,
+      [id, nextStatus, nextVolunteerId, nextFlagged],
+    );
+
+    await client.query(
+      `INSERT INTO report_status_history (report_id, changed_by, old_status, new_status, note)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [id, user.id, report.status, nextStatus, note ?? null],
+    );
+  });
+
+  return getReportDetail(user, id);
 }
 
 /** Only the owner or an admin may attach images. Runs before multer so nothing is written otherwise. */
@@ -141,6 +257,7 @@ module.exports = {
   listMine,
   listAssigned,
   getReportDetail,
+  updateReportStatus,
   assertCanUploadImages,
   addImages,
 };

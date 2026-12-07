@@ -1,6 +1,15 @@
 const { z } = require('zod');
 
 const CATEGORIES = ['flood', 'fire', 'medical', 'road_blockage', 'missing_person', 'other'];
+const REPORT_STATUSES = [
+  'submitted',
+  'under_review',
+  'assigned',
+  'in_progress',
+  'resolved',
+  'rejected',
+  'flagged',
+];
 
 const createReportBody = z.object({
   client_uuid: z.uuid('client_uuid must be a valid UUID').transform((v) => v.toLowerCase()),
@@ -19,4 +28,17 @@ const paginationQuery = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
-module.exports = { CATEGORIES, createReportBody, reportIdParams, paginationQuery };
+const updateStatusBody = z.object({
+  status: z.enum(REPORT_STATUSES),
+  note: z.string().trim().max(500).nullable().optional(),
+  volunteer_id: z.uuid('volunteer_id must be a valid UUID').optional(),
+});
+
+module.exports = {
+  CATEGORIES,
+  REPORT_STATUSES,
+  createReportBody,
+  reportIdParams,
+  paginationQuery,
+  updateStatusBody,
+};

@@ -1,8 +1,8 @@
 {
   "info": {
-    "name": "DisasterConnect - Phase 1",
+    "name": "DisasterConnect - Phase 1 & 2",
     "_postman_id": "8f0e3c52-6a1d-4f4e-9b7e-2d5c1f0a9e01",
-    "description": "Phase 1 endpoints (auth, users, reports). Run `npm run seed` first. Run the folders in order: login requests store tokens in collection variables used by later requests. For the image upload request, pick a local JPEG/PNG/WebP file in the Body tab.",
+    "description": "Phase 1 & 2 endpoints (auth, users, reports, facilities, announcements, status workflow, duplicate detection v1, admin). Run `npm run migrate` and `npm run seed` first. Run the folders in order: login requests store tokens in collection variables used by later requests. For the image upload request, pick a local JPEG/PNG/WebP file in the Body tab.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -11,11 +11,17 @@
     { "key": "citizenRefreshToken", "value": "" },
     { "key": "citizen2Token", "value": "" },
     { "key": "volunteerToken", "value": "" },
+    { "key": "volunteerId", "value": "" },
     { "key": "pendingVolunteerToken", "value": "" },
+    { "key": "pendingVolunteerId", "value": "" },
     { "key": "adminToken", "value": "" },
     { "key": "clientUuid", "value": "" },
     { "key": "reportId", "value": "" },
     { "key": "assignedReportId", "value": "" },
+    { "key": "workflowReportId", "value": "" },
+    { "key": "dupReportId", "value": "" },
+    { "key": "facilityId", "value": "" },
+    { "key": "announcementId", "value": "" },
     { "key": "newEmail", "value": "" }
   ],
   "event": [
@@ -418,6 +424,403 @@
           },
           "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
             "pm.test('201 images stored', () => { pm.response.to.have.status(201); pm.expect(pm.response.json().images[0].url).to.match(/^\\/uploads\\//); });"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Facilities",
+      "item": [
+        {
+          "name": "GET /facilities",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/facilities?limit=20&offset=0",
+              "host": ["{{baseUrl}}"],
+              "path": ["facilities"],
+              "query": [
+                { "key": "limit", "value": "20" },
+                { "key": "offset", "value": "0" }
+              ]
+            }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 facilities list', () => {",
+            "  pm.response.to.have.status(200);",
+            "  const body = pm.response.json();",
+            "  pm.expect(body.data.length).to.be.at.least(15);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "GET /facilities/nearby (Sylhet, sorted nearest-first)",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/facilities/nearby?lat=24.8949&lng=91.8687&radius_km=10&type=hospital",
+              "host": ["{{baseUrl}}"],
+              "path": ["facilities", "nearby"],
+              "query": [
+                { "key": "lat", "value": "24.8949" },
+                { "key": "lng", "value": "91.8687" },
+                { "key": "radius_km", "value": "10" },
+                { "key": "type", "value": "hospital" }
+              ]
+            }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 nearby hospitals sorted nearest-first', () => {",
+            "  pm.response.to.have.status(200);",
+            "  const rows = pm.response.json().data;",
+            "  pm.expect(rows.length).to.be.at.least(1);",
+            "  for (let i = 0; i < rows.length; i++) {",
+            "    pm.expect(rows[i].type).to.eql('hospital');",
+            "    pm.expect(rows[i].distance_m).to.be.a('number');",
+            "    if (i > 0) pm.expect(rows[i].distance_m).to.be.at.least(rows[i - 1].distance_m);",
+            "  }",
+            "});"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Announcements",
+      "item": [
+        {
+          "name": "GET /announcements (published only, newest first)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/announcements"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 published announcements', () => {",
+            "  pm.response.to.have.status(200);",
+            "  const rows = pm.response.json().data;",
+            "  pm.expect(rows.length).to.be.at.least(3);",
+            "  rows.forEach((a) => pm.expect(a.is_published).to.eql(true));",
+            "});"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Report Status Workflow",
+      "item": [
+        {
+          "name": "Setup - Find Approved Volunteer ID (admin)",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] },
+            "url": "{{baseUrl}}/admin/users?role=volunteer"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 volunteer users loaded', () => {",
+            "  pm.response.to.have.status(200);",
+            "  const rows = pm.response.json().data;",
+            "  const approved = rows.find((u) => u.is_approved === true);",
+            "  const pending = rows.find((u) => u.is_approved === false);",
+            "  if (approved) pm.collectionVariables.set('volunteerId', approved.id);",
+            "  if (pending) pm.collectionVariables.set('pendingVolunteerId', pending.id);",
+            "  pm.expect(approved).to.be.an('object');",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "Setup - Create Workflow Report (citizen)",
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+              "pm.collectionVariables.set('workflowUuid', pm.variables.replaceIn('{{$guid}}'));"
+            ] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('201 workflow report created', () => {",
+              "  pm.response.to.have.status(201);",
+              "  pm.collectionVariables.set('workflowReportId', pm.response.json().id);",
+              "});"
+            ] } }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/reports",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_uuid\": \"{{workflowUuid}}\",\n  \"category\": \"fire\",\n  \"description\": \"Transformer fire near Amberkhana point in Sylhet\",\n  \"lat\": 24.9045,\n  \"lng\": 91.8712\n}"
+            }
+          }
+        },
+        {
+          "name": "PATCH /reports/:id/status -> invalid skip (400 INVALID_STATUS_TRANSITION)",
+          "request": {
+            "method": "PATCH",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/reports/{{workflowReportId}}/status",
+            "body": { "mode": "raw", "raw": "{ \"status\": \"resolved\" }" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('400 INVALID_STATUS_TRANSITION', () => {",
+            "  pm.response.to.have.status(400);",
+            "  pm.expect(pm.response.json().error.code).to.eql('INVALID_STATUS_TRANSITION');",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "PATCH /reports/:id/status -> under_review (admin)",
+          "request": {
+            "method": "PATCH",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/reports/{{workflowReportId}}/status",
+            "body": { "mode": "raw", "raw": "{ \"status\": \"under_review\", \"note\": \"Triaged by coordinator\" }" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 under_review', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().status).to.eql('under_review'); });"
+          ] } }]
+        },
+        {
+          "name": "PATCH /reports/:id/status -> assigned (admin)",
+          "request": {
+            "method": "PATCH",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/reports/{{workflowReportId}}/status",
+            "body": { "mode": "raw", "raw": "{ \"status\": \"assigned\", \"volunteer_id\": \"{{volunteerId}}\", \"note\": \"Assigned to field responder\" }" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 assigned', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().status).to.eql('assigned'); });"
+          ] } }]
+        },
+        {
+          "name": "PATCH /reports/:id/status -> flagged as volunteer (403 FORBIDDEN)",
+          "request": {
+            "method": "PATCH",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{volunteerToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/reports/{{workflowReportId}}/status",
+            "body": { "mode": "raw", "raw": "{ \"status\": \"flagged\" }" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('403 FORBIDDEN for volunteer flagging', () => { pm.response.to.have.status(403); pm.expect(pm.response.json().error.code).to.eql('FORBIDDEN'); });"
+          ] } }]
+        },
+        {
+          "name": "PATCH /reports/:id/status -> in_progress (assigned volunteer)",
+          "request": {
+            "method": "PATCH",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{volunteerToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/reports/{{workflowReportId}}/status",
+            "body": { "mode": "raw", "raw": "{ \"status\": \"in_progress\", \"note\": \"Responder arrived on site\" }" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 in_progress', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().status).to.eql('in_progress'); });"
+          ] } }]
+        },
+        {
+          "name": "PATCH /reports/:id/status -> resolved (assigned volunteer)",
+          "request": {
+            "method": "PATCH",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{volunteerToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/reports/{{workflowReportId}}/status",
+            "body": { "mode": "raw", "raw": "{ \"status\": \"resolved\", \"note\": \"Fire extinguished and power secured\" }" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 resolved + status_history + image_urls', () => {",
+            "  pm.response.to.have.status(200);",
+            "  const r = pm.response.json();",
+            "  pm.expect(r.status).to.eql('resolved');",
+            "  pm.expect(r.image_urls).to.be.an('array');",
+            "  pm.expect(r.status_history.length).to.be.at.least(5);",
+            "});"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Duplicate Detection",
+      "item": [
+        {
+          "name": "POST /reports (second nearby same-category report gets flagged, never deleted)",
+          "event": [
+            { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+              "pm.collectionVariables.set('dupUuid', pm.variables.replaceIn('{{$guid}}'));"
+            ] } },
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test('201 duplicate created and flagged', () => {",
+              "  pm.response.to.have.status(201);",
+              "  const r = pm.response.json();",
+              "  pm.collectionVariables.set('dupReportId', r.id);",
+              "  pm.expect(r.is_flagged).to.eql(true);",
+              "});"
+            ] } }
+          ],
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{citizen2Token}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/reports",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"client_uuid\": \"{{dupUuid}}\",\n  \"category\": \"fire\",\n  \"description\": \"Smoke and sparks from the same Amberkhana transformer 30m away\",\n  \"lat\": 24.9047,\n  \"lng\": 91.8713\n}"
+            }
+          }
+        },
+        {
+          "name": "GET /reports/:dupReportId (verify Probable duplicate note in status_history)",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] },
+            "url": "{{baseUrl}}/reports/{{dupReportId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('Probable duplicate note recorded', () => {",
+            "  pm.response.to.have.status(200);",
+            "  const r = pm.response.json();",
+            "  const hasNote = r.status_history.some((h) => h.note === 'Probable duplicate');",
+            "  pm.expect(hasNote).to.eql(true);",
+            "});"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Admin",
+      "item": [
+        {
+          "name": "GET /admin/users (citizen forbidden 403)",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }] },
+            "url": "{{baseUrl}}/admin/users"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('403 FORBIDDEN for non-admin', () => { pm.response.to.have.status(403); });"
+          ] } }]
+        },
+        {
+          "name": "PATCH /admin/users/:id (approve volunteer)",
+          "request": {
+            "method": "PATCH",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/admin/users/{{pendingVolunteerId}}",
+            "body": { "mode": "raw", "raw": "{ \"is_approved\": true }" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 volunteer approved', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().is_approved).to.eql(true); });"
+          ] } }]
+        },
+        {
+          "name": "POST /admin/reports/:id/flag",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/admin/reports/{{dupReportId}}/flag",
+            "body": { "mode": "raw", "raw": "{ \"is_flagged\": false, \"note\": \"Verified distinct incident\" }" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 flag toggled', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().is_flagged).to.eql(false); });"
+          ] } }]
+        },
+        {
+          "name": "PATCH /admin/reports/:id/priority",
+          "request": {
+            "method": "PATCH",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/admin/reports/{{dupReportId}}/priority",
+            "body": { "mode": "raw", "raw": "{ \"priority_score\": 85, \"note\": \"Critical electrical hazard\" }" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 priority updated', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().priority_score).to.eql(85); });"
+          ] } }]
+        },
+        {
+          "name": "POST /admin/facilities",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/admin/facilities",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sylhet Temporary Relief Camp\",\n  \"type\": \"shelter\",\n  \"lat\": 24.8920,\n  \"lng\": 91.8700,\n  \"address\": \"Zindabazar, Sylhet\",\n  \"capacity\": 180,\n  \"phone\": \"+8801700000099\"\n}"
+            }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('201 facility created', () => { pm.response.to.have.status(201); pm.collectionVariables.set('facilityId', pm.response.json().id); });"
+          ] } }]
+        },
+        {
+          "name": "PUT /admin/facilities/:id",
+          "request": {
+            "method": "PUT",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/admin/facilities/{{facilityId}}",
+            "body": { "mode": "raw", "raw": "{ \"capacity\": 220 }" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 facility updated', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().capacity).to.eql(220); });"
+          ] } }]
+        },
+        {
+          "name": "DELETE /admin/facilities/:id",
+          "request": {
+            "method": "DELETE",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] },
+            "url": "{{baseUrl}}/admin/facilities/{{facilityId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('204 facility deleted', () => { pm.response.to.have.status(204); });"
+          ] } }]
+        },
+        {
+          "name": "POST /admin/announcements (draft)",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/admin/announcements",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Sylhet Emergency Shelter Update\",\n  \"body\": \"Additional clean water tankers deployed to Upashahar shelter.\",\n  \"severity\": \"info\",\n  \"is_published\": false\n}"
+            }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('201 draft announcement created', () => {",
+            "  pm.response.to.have.status(201);",
+            "  pm.collectionVariables.set('announcementId', pm.response.json().id);",
+            "  pm.expect(pm.response.json().is_published).to.eql(false);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "PATCH /admin/announcements/:id/publish",
+          "request": {
+            "method": "PATCH",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/admin/announcements/{{announcementId}}/publish",
+            "body": { "mode": "raw", "raw": "{ \"is_published\": true }" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 announcement published', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().is_published).to.eql(true); });"
+          ] } }]
+        },
+        {
+          "name": "DELETE /admin/announcements/:id",
+          "request": {
+            "method": "DELETE",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] },
+            "url": "{{baseUrl}}/admin/announcements/{{announcementId}}"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('204 announcement deleted', () => { pm.response.to.have.status(204); });"
           ] } }]
         }
       ]

@@ -10,6 +10,9 @@ const { UPLOAD_DIR } = require('./middleware/upload.middleware');
 const authRoutes = require('./modules/auth/auth.routes');
 const usersRoutes = require('./modules/users/users.routes');
 const reportsRoutes = require('./modules/reports/reports.routes');
+const facilitiesRoutes = require('./modules/facilities/facilities.routes');
+const announcementsRoutes = require('./modules/announcements/announcements.routes');
+const adminRoutes = require('./modules/admin/admin.routes');
 
 const app = express();
 
@@ -53,6 +56,9 @@ app.use(
 app.use('/auth', authLimiter, authRoutes);
 app.use('/users', usersRoutes);
 app.use('/reports', reportsRoutes);
+app.use('/facilities', facilitiesRoutes);
+app.use('/announcements', announcementsRoutes);
+app.use('/admin', adminRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

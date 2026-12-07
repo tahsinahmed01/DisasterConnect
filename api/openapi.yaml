@@ -1,10 +1,12 @@
 openapi: 3.0.3
 info:
   title: DisasterConnect API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     REST API for DisasterConnect (CSE-300 Project Lab).
     Phase 1 scope: authentication, user profile, device tokens, and incident reports.
+    Phase 2 scope: facilities directory & nearby PostGIS search, public announcements,
+    validated report status workflow, duplicate detection v1, and admin management.
 
     All errors use the standard envelope:
     `{ "error": { "code": "STRING_CODE", "message": "human readable" } }`
@@ -19,6 +21,9 @@ tags:
   - name: Auth
   - name: Users
   - name: Reports
+  - name: Facilities
+  - name: Announcements
+  - name: Admin
 
 paths:
   /health:
@@ -273,6 +278,36 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /reports/{id}/status:
+    patch:
+      tags: [Reports]
+      summary: Transition a report status through the response workflow
+      description: |
+        Requires an admin or an approved volunteer assigned to the report.
+        Standard workflow: `submitted -> under_review -> assigned -> in_progress -> resolved`.
+        Admins may also transition non-terminal reports to `rejected` or `flagged`.
+      parameters:
+        - $ref: '#/components/parameters/ReportId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateReportStatusRequest' }
+      responses:
+        '200':
+          description: Updated report detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportDetail' }
+        '400':
+          description: Validation or transition error (`VALIDATION_ERROR` or `INVALID_STATUS_TRANSITION`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /reports/{id}/images:
     post:
       tags: [Reports]
@@ -318,6 +353,36 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  /reports/{id}/status:
+    patch:
+      tags: [Reports]
+      summary: Transition a report status through the response workflow
+      description: |
+        Requires an admin or an approved volunteer assigned to the report.
+        Standard workflow: `submitted -> under_review -> assigned -> in_progress -> resolved`.
+        Admins may also transition non-terminal reports to `rejected` or `flagged`.
+      parameters:
+        - $ref: '#/components/parameters/ReportId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateReportStatusRequest' }
+      responses:
+        '200':
+          description: Updated report detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportDetail' }
+        '400':
+          description: Validation or transition error (`VALIDATION_ERROR` or `INVALID_STATUS_TRANSITION`)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '413':
           description: A file exceeds 5 MB (`FILE_TOO_LARGE`)
           content:
@@ -348,6 +413,312 @@ paths:
             image/webp: { schema: { type: string, format: binary } }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /facilities:
+    get:
+      tags: [Facilities]
+      summary: List emergency facilities
+      security: []
+      parameters:
+        - name: type
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/FacilityType' }
+        - name: active_only
+          in: query
+          required: false
+          schema: { type: string, enum: ['true', 'false'], default: 'true' }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Paginated list of facilities
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FacilityList' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  /facilities/nearby:
+    get:
+      tags: [Facilities]
+      summary: Find nearest active facilities within radius using PostGIS
+      security: []
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema: { type: number, minimum: -90, maximum: 90, example: 24.8949 }
+        - name: lng
+          in: query
+          required: true
+          schema: { type: number, minimum: -180, maximum: 180, example: 91.8687 }
+        - name: radius_km
+          in: query
+          required: false
+          schema: { type: number, exclusiveMinimum: 0, maximum: 200, default: 10 }
+        - name: type
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/FacilityType' }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        '200':
+          description: Active facilities sorted nearest-first with distance in meters
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NearbyFacilityList' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  /announcements:
+    get:
+      tags: [Announcements]
+      summary: List published disaster announcements (newest first)
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Published announcements
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnnouncementList' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+
+  /admin/users:
+    get:
+      tags: [Admin]
+      summary: List users (admin only)
+      parameters:
+        - name: role
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/Role' }
+        - name: is_approved
+          in: query
+          required: false
+          schema: { type: string, enum: ['true', 'false'] }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Paginated users
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminUserList' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/users/{id}:
+    patch:
+      tags: [Admin]
+      summary: Approve volunteer or change user role (admin only)
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminUpdateUserRequest' }
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/reports/{id}/flag:
+    post:
+      tags: [Admin]
+      summary: Flag or unflag a report (admin only)
+      parameters:
+        - $ref: '#/components/parameters/ReportId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FlagReportRequest' }
+      responses:
+        '200':
+          description: Updated report detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportDetail' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/reports/{id}/priority:
+    patch:
+      tags: [Admin]
+      summary: Update a report priority score (admin only)
+      parameters:
+        - $ref: '#/components/parameters/ReportId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdatePriorityRequest' }
+      responses:
+        '200':
+          description: Updated report detail
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportDetail' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/facilities:
+    post:
+      tags: [Admin]
+      summary: Create a facility (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateFacilityRequest' }
+      responses:
+        '201':
+          description: Created facility
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Facility' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/facilities/{id}:
+    put:
+      tags: [Admin]
+      summary: Update a facility (admin only)
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateFacilityRequest' }
+      responses:
+        '200':
+          description: Updated facility
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Facility' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Admin]
+      summary: Delete a facility (admin only)
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      responses:
+        '204': { description: Deleted }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/announcements:
+    get:
+      tags: [Admin]
+      summary: List all announcements including drafts (admin only)
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: All announcements
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AnnouncementList' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Admin]
+      summary: Create an announcement (admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateAnnouncementRequest' }
+      responses:
+        '201':
+          description: Created announcement
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Announcement' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/announcements/{id}:
+    put:
+      tags: [Admin]
+      summary: Update an announcement (admin only)
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateAnnouncementRequest' }
+      responses:
+        '200':
+          description: Updated announcement
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Announcement' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Admin]
+      summary: Delete an announcement (admin only)
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      responses:
+        '204': { description: Deleted }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/announcements/{id}/publish:
+    patch:
+      tags: [Admin]
+      summary: Publish or unpublish an announcement (admin only)
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PublishAnnouncementRequest' }
+      responses:
+        '200':
+          description: Updated announcement
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Announcement' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -357,6 +728,11 @@ components:
 
   parameters:
     ReportId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ResourceId:
       name: id
       in: path
       required: true
@@ -582,8 +958,11 @@ components:
       allOf:
         - $ref: '#/components/schemas/Report'
         - type: object
-          required: [status_history]
+          required: [image_urls, status_history]
           properties:
+            image_urls:
+              type: array
+              items: { type: string }
             status_history:
               type: array
               items: { $ref: '#/components/schemas/StatusHistoryEntry' }
@@ -602,6 +981,186 @@ components:
             limit: { type: integer }
             offset: { type: integer }
             total: { type: integer }
+
+    FacilityType:
+      type: string
+      enum: [shelter, hospital, relief_center]
+
+    Facility:
+      type: object
+      required: [id, name, type, lat, lng, is_active, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        type: { $ref: '#/components/schemas/FacilityType' }
+        lat: { type: number, format: double }
+        lng: { type: number, format: double }
+        address: { type: string, nullable: true }
+        capacity: { type: integer, nullable: true }
+        phone: { type: string, nullable: true }
+        is_active: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    NearbyFacility:
+      allOf:
+        - $ref: '#/components/schemas/Facility'
+        - type: object
+          required: [distance_m]
+          properties:
+            distance_m: { type: number, format: double }
+
+    FacilityList:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Facility' }
+        meta:
+          type: object
+          required: [limit, offset, total]
+          properties:
+            limit: { type: integer }
+            offset: { type: integer }
+            total: { type: integer }
+
+    NearbyFacilityList:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/NearbyFacility' }
+        meta:
+          type: object
+          required: [lat, lng, radius_km, total]
+          properties:
+            lat: { type: number, format: double }
+            lng: { type: number, format: double }
+            radius_km: { type: number, format: double }
+            total: { type: integer }
+
+    CreateFacilityRequest:
+      type: object
+      required: [name, type, lat, lng]
+      properties:
+        name: { type: string, minLength: 2, maxLength: 150 }
+        type: { $ref: '#/components/schemas/FacilityType' }
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lng: { type: number, minimum: -180, maximum: 180 }
+        address: { type: string, maxLength: 500, nullable: true }
+        capacity: { type: integer, minimum: 0, maximum: 1000000, nullable: true }
+        phone: { type: string, maxLength: 30, nullable: true }
+        is_active: { type: boolean, default: true }
+
+    UpdateFacilityRequest:
+      type: object
+      properties:
+        name: { type: string, minLength: 2, maxLength: 150 }
+        type: { $ref: '#/components/schemas/FacilityType' }
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lng: { type: number, minimum: -180, maximum: 180 }
+        address: { type: string, maxLength: 500, nullable: true }
+        capacity: { type: integer, minimum: 0, maximum: 1000000, nullable: true }
+        phone: { type: string, maxLength: 30, nullable: true }
+        is_active: { type: boolean }
+
+    AnnouncementSeverity:
+      type: string
+      enum: [info, warning, critical]
+
+    Announcement:
+      type: object
+      required: [id, title, body, severity, is_published, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        body: { type: string }
+        severity: { $ref: '#/components/schemas/AnnouncementSeverity' }
+        created_by: { type: string, format: uuid, nullable: true }
+        is_published: { type: boolean }
+        published_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    AnnouncementList:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Announcement' }
+        meta:
+          type: object
+          required: [limit, offset, total]
+          properties:
+            limit: { type: integer }
+            offset: { type: integer }
+            total: { type: integer }
+
+    CreateAnnouncementRequest:
+      type: object
+      required: [title, body]
+      properties:
+        title: { type: string, minLength: 3, maxLength: 200 }
+        body: { type: string, minLength: 5, maxLength: 5000 }
+        severity: { $ref: '#/components/schemas/AnnouncementSeverity', default: info }
+        is_published: { type: boolean, default: false }
+
+    UpdateAnnouncementRequest:
+      type: object
+      properties:
+        title: { type: string, minLength: 3, maxLength: 200 }
+        body: { type: string, minLength: 5, maxLength: 5000 }
+        severity: { $ref: '#/components/schemas/AnnouncementSeverity' }
+
+    PublishAnnouncementRequest:
+      type: object
+      required: [is_published]
+      properties:
+        is_published: { type: boolean }
+
+    UpdateReportStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status: { $ref: '#/components/schemas/ReportStatus' }
+        volunteer_id: { type: string, format: uuid }
+        note: { type: string, maxLength: 500, nullable: true }
+
+    AdminUserList:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/User' }
+        meta:
+          type: object
+          required: [limit, offset, total]
+          properties:
+            limit: { type: integer }
+            offset: { type: integer }
+            total: { type: integer }
+
+    AdminUpdateUserRequest:
+      type: object
+      properties:
+        is_approved: { type: boolean }
+        role: { $ref: '#/components/schemas/Role' }
+
+    FlagReportRequest:
+      type: object
+      properties:
+        is_flagged: { type: boolean, default: true }
+        note: { type: string, maxLength: 500, nullable: true }
+
+    UpdatePriorityRequest:
+      type: object
+      required: [priority_score]
+      properties:
+        priority_score: { type: integer, minimum: 0, maximum: 100 }
+        note: { type: string, maxLength: 500, nullable: true }
 
 security:
   - bearerAuth: []

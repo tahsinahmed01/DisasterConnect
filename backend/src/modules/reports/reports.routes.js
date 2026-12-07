@@ -8,7 +8,12 @@ const {
   removeFiles,
 } = require('../../middleware/upload.middleware');
 const AppError = require('../../utils/AppError');
-const { createReportBody, reportIdParams, paginationQuery } = require('./reports.schemas');
+const {
+  createReportBody,
+  reportIdParams,
+  paginationQuery,
+  updateStatusBody,
+} = require('./reports.schemas');
 const reportsService = require('./reports.service');
 
 const router = Router();
@@ -31,6 +36,20 @@ router.get('/assigned', requireResponder, validate({ query: paginationQuery }), 
 router.get('/:id', validate({ params: reportIdParams }), async (req, res) => {
   res.json(await reportsService.getReportDetail(req.user, req.validated.params.id));
 });
+
+router.patch(
+  '/:id/status',
+  requireResponder,
+  validate({ params: reportIdParams, body: updateStatusBody }),
+  async (req, res) => {
+    const updated = await reportsService.updateReportStatus(
+      req.user,
+      req.validated.params.id,
+      req.validated.body,
+    );
+    res.json(updated);
+  },
+);
 
 router.post(
   '/:id/images',
