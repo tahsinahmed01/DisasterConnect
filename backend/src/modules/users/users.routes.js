@@ -17,6 +17,7 @@ const updateMeBody = z
 const deviceTokenBody = z.object({
   fcm_token: z.string().trim().min(10).max(4096),
   platform: z.enum(['android', 'ios', 'web']).default('android'),
+  device_id: z.string().trim().min(1).max(128).optional(),
 });
 
 router.use(authenticate);
@@ -40,16 +41,32 @@ router.put('/me', validate({ body: updateMeBody }), async (req, res) => {
 });
 
 router.post('/me/device-token', validate({ body: deviceTokenBody }), async (req, res) => {
-  const { fcm_token: fcmToken, platform } = req.body;
-  const { rows } = await db.query(
-    `INSERT INTO device_tokens (user_id, fcm_token, platform)
-     VALUES ($1, $2, $3)
-     ON CONFLICT (fcm_token)
-     DO UPDATE SET user_id = EXCLUDED.user_id, platform = EXCLUDED.platform, updated_at = NOW()
-     RETURNING id, user_id, fcm_token, platform, updated_at`,
-    [req.user.id, fcmToken, platform],
-  );
-  res.json(rows[0]);
+  const { fcm_token: fcmToken, platform, device_id: deviceId } = req.validated.body;
+
+  const saved = await db.withTransaction(async (client) => {
+    if (deviceId) {
+      await client.query(
+        'DELETE FROM device_tokens WHERE user_id = $1 AND device_id = $2 AND fcm_token <> $3',
+        [req.user.id, deviceId, fcmToken],
+      );
+    }
+
+    const { rows } = await client.query(
+      `INSERT INTO device_tokens (user_id, fcm_token, platform, device_id)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (fcm_token)
+       DO UPDATE SET
+         user_id    = EXCLUDED.user_id,
+         platform   = EXCLUDED.platform,
+         device_id  = COALESCE(EXCLUDED.device_id, device_tokens.device_id),
+         updated_at = NOW()
+       RETURNING id, user_id, fcm_token, platform, device_id, updated_at`,
+      [req.user.id, fcmToken, platform, deviceId ?? null],
+    );
+    return rows[0];
+  });
+
+  res.json(saved);
 });
 
 module.exports = router;

@@ -2,6 +2,8 @@ package com.disasterconnect.data.remote.api
 
 import com.disasterconnect.data.remote.dto.AnnouncementListDto
 import com.disasterconnect.data.remote.dto.CreateReportRequestDto
+import com.disasterconnect.data.remote.dto.DeviceTokenRequestDto
+import com.disasterconnect.data.remote.dto.DeviceTokenResponseDto
 import com.disasterconnect.data.remote.dto.FacilityListDto
 import com.disasterconnect.data.remote.dto.NearbyFacilityListDto
 import com.disasterconnect.data.remote.dto.ReportDetailDto
@@ -29,6 +31,9 @@ interface DisasterConnectApi {
 
     @PUT("users/me")
     suspend fun updateMe(@Body request: UpdateMeRequestDto): UserDto
+
+    @POST("users/me/device-token")
+    suspend fun registerDeviceToken(@Body request: DeviceTokenRequestDto): DeviceTokenResponseDto
 
     @POST("reports")
     suspend fun createReport(@Body request: CreateReportRequestDto): Response<ReportDto>

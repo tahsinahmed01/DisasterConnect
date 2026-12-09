@@ -21,3 +21,26 @@ data class UpdateMeRequestDto(
     val name: String,
     val phone: String?
 )
+
+@Serializable
+data class DeviceTokenRequestDto(
+    @SerialName("fcm_token")
+    val fcmToken: String,
+    val platform: String = "android",
+    @SerialName("device_id")
+    val deviceId: String? = null
+)
+
+@Serializable
+data class DeviceTokenResponseDto(
+    val id: String,
+    @SerialName("user_id")
+    val userId: String,
+    @SerialName("fcm_token")
+    val fcmToken: String,
+    val platform: String,
+    @SerialName("device_id")
+    val deviceId: String? = null,
+    @SerialName("updated_at")
+    val updatedAt: String
+)

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.disasterconnect.core.network.NetworkMonitor
+import com.disasterconnect.core.notifications.NotificationHelper
 import com.disasterconnect.data.sync.SyncScheduler
 import dagger.hilt.android.HiltAndroidApp
 import java.io.File
@@ -37,6 +38,7 @@ class DisasterConnectApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         initOsmdroid()
+        NotificationHelper.createNotificationChannels(this)
         observeNetworkForSync()
     }
 

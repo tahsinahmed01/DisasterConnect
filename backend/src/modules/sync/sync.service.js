@@ -1,6 +1,7 @@
 const db = require('../../db/pool');
 const { findProbableDuplicate } = require('../reports/duplicate');
 const { syncReportItemSchema } = require('./sync.schemas');
+const notificationService = require('../../services/notification.service');
 
 function formatZodIssues(issues) {
   return issues
@@ -63,6 +64,12 @@ async function processSingleItem(user, rawItem) {
           client_uuid: clientUuid,
           status: 'created',
           server_id: report.id,
+          _notifyPayload: {
+            id: report.id,
+            user_id: user.id,
+            category,
+            description,
+          },
         };
       }
 
@@ -103,7 +110,12 @@ async function syncReports(user, rawReports) {
   for (const item of rawReports) {
     // Process sequentially, each in its own DB transaction so one bad item never aborts the batch
     // and duplicate detection sees earlier items in the same batch.
-    results.push(await processSingleItem(user, item));
+    const outcome = await processSingleItem(user, item);
+    if (outcome._notifyPayload) {
+      void notificationService.notifyNewReportToVolunteers(outcome._notifyPayload);
+      delete outcome._notifyPayload;
+    }
+    results.push(outcome);
   }
   return { results };
 }

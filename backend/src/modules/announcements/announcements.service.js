@@ -1,5 +1,6 @@
 const db = require('../../db/pool');
 const AppError = require('../../utils/AppError');
+const notificationService = require('../../services/notification.service');
 
 const ANNOUNCEMENT_COLUMNS = 'id, title, body, severity, created_by, is_published, published_at, created_at';
 
@@ -35,6 +36,9 @@ async function createAnnouncement(adminUser, { title, body, severity, is_publish
      RETURNING ${ANNOUNCEMENT_COLUMNS}`,
     [title, body, severity, adminUser.id, isPublished],
   );
+  if (rows[0].is_published) {
+    void notificationService.notifyPublishedAnnouncement(rows[0]);
+  }
   return rows[0];
 }
 
@@ -62,6 +66,9 @@ async function setPublished(id, isPublished) {
     [id, isPublished],
   );
   if (!rows[0]) throw AppError.notFound('Announcement not found');
+  if (rows[0].is_published) {
+    void notificationService.notifyPublishedAnnouncement(rows[0]);
+  }
   return rows[0];
 }
 

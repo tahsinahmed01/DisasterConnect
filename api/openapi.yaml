@@ -177,7 +177,8 @@ paths:
       tags: [Users]
       summary: Register or refresh an FCM device token for the current user
       description: |
-        Upserts by `fcm_token`. If the token was previously registered to another account
+        Upserts by `fcm_token` and deduplicates prior tokens for the same `(user_id, device_id)`
+        when `device_id` is provided. If the token was previously registered to another account,
         it is reassigned to the current user.
       requestBody:
         required: true
@@ -897,6 +898,7 @@ components:
           type: string
           enum: [android, ios, web]
           default: android
+        device_id: { type: string, minLength: 1, maxLength: 128 }
 
     DeviceToken:
       type: object
@@ -906,6 +908,7 @@ components:
         user_id: { type: string, format: uuid }
         fcm_token: { type: string }
         platform: { type: string, enum: [android, ios, web] }
+        device_id: { type: string, nullable: true }
         updated_at: { type: string, format: date-time }
 
     CreateReportRequest:

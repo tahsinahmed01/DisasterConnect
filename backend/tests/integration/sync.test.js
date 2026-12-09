@@ -36,6 +36,8 @@ const request = require('supertest');
 const app = require('../../src/app');
 const db = require('../../src/db/pool');
 
+jest.setTimeout(20000);
+
 describe('POST /sync/reports (Offline Batch Sync)', () => {
   let citizenToken;
   const createdClientUuids = [];

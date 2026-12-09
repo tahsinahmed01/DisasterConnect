@@ -20,8 +20,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.disasterconnect.core.notifications.NotificationDeepLink
 import com.disasterconnect.ui.announcements.AnnouncementsScreen
 import com.disasterconnect.ui.auth.LoginScreen
 import com.disasterconnect.ui.auth.RegisterScreen
@@ -50,11 +52,15 @@ private object Routes {
 
 @Composable
 fun DisasterConnectNavHost(
+    pendingDeepLink: NotificationDeepLink? = null,
+    onDeepLinkConsumed: () -> Unit = {},
     startupViewModel: StartupViewModel = hiltViewModel()
 ) {
     val navController = rememberNavController()
     val startupDestination by startupViewModel.startupDestination.collectAsStateWithLifecycle()
     val isOnline by startupViewModel.isOnline.collectAsStateWithLifecycle()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
 
     LaunchedEffect(Unit) {
         startupViewModel.sessionExpiredEvents.collect {
@@ -62,6 +68,37 @@ fun DisasterConnectNavHost(
                 popUpTo(0) { inclusive = true }
             }
         }
+    }
+
+    LaunchedEffect(currentRoute, pendingDeepLink) {
+        val link = pendingDeepLink ?: return@LaunchedEffect
+        val isAuthenticatedRoute = currentRoute != null &&
+            currentRoute != Routes.SPLASH &&
+            currentRoute != Routes.LOGIN &&
+            currentRoute != Routes.REGISTER
+        if (!isAuthenticatedRoute) return@LaunchedEffect
+
+        when (link) {
+            is NotificationDeepLink.Announcements -> {
+                navController.navigate(Routes.ANNOUNCEMENTS) {
+                    launchSingleTop = true
+                }
+            }
+
+            is NotificationDeepLink.ReportDetail -> {
+                val localId = startupViewModel.resolveLocalReportId(link.serverId)
+                if (localId != null) {
+                    navController.navigate(Routes.reportDetail(localId)) {
+                        launchSingleTop = true
+                    }
+                } else {
+                    navController.navigate(Routes.MY_REPORTS) {
+                        launchSingleTop = true
+                    }
+                }
+            }
+        }
+        onDeepLinkConsumed()
     }
 
     Column(modifier = Modifier.fillMaxSize()) {

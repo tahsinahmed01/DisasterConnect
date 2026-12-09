@@ -2,6 +2,7 @@ const db = require('../../db/pool');
 const AppError = require('../../utils/AppError');
 const { MAX_FILES } = require('../../middleware/upload.middleware');
 const { findProbableDuplicate } = require('./duplicate');
+const notificationService = require('../../services/notification.service');
 
 // Validated status workflow transitions:
 // submitted -> under_review -> assigned -> in_progress -> resolved
@@ -86,7 +87,11 @@ async function createReport(user, { client_uuid: clientUuid, category, descripti
     return { id: existing.rows[0].id, created: false };
   });
 
-  return { report: await findById(id), created };
+  const report = await findById(id);
+  if (created && report) {
+    void notificationService.notifyNewReportToVolunteers(report);
+  }
+  return { report, created };
 }
 
 async function listPage(whereSql, params, { limit, offset }) {
@@ -154,6 +159,7 @@ function isTransitionAllowed(role, currentStatus, nextStatus) {
 }
 
 async function updateReportStatus(user, id, { status: nextStatus, note, volunteer_id: volunteerId }) {
+  let oldStatus = null;
   await db.withTransaction(async (client) => {
     const { rows } = await client.query(
       'SELECT id, status, assigned_volunteer_id, is_flagged FROM reports WHERE id = $1 FOR UPDATE',
@@ -161,6 +167,7 @@ async function updateReportStatus(user, id, { status: nextStatus, note, voluntee
     );
     const report = rows[0];
     if (!report) throw AppError.notFound('Report not found');
+    oldStatus = report.status;
 
     if (user.role !== 'admin') {
       if (ADMIN_ONLY_TARGET_STATUSES.has(nextStatus)) {
@@ -218,7 +225,13 @@ async function updateReportStatus(user, id, { status: nextStatus, note, voluntee
     );
   });
 
-  return getReportDetail(user, id);
+  const detail = await getReportDetail(user, id);
+  void notificationService.notifyReportStatusChanged(detail, {
+    oldStatus,
+    newStatus: nextStatus,
+    note,
+  });
+  return detail;
 }
 
 /** Only the owner or an admin may attach images. Runs before multer so nothing is written otherwise. */

@@ -494,6 +494,44 @@ class ReportRepository @Inject constructor(
         throw IllegalStateException(errorParser.parse(throwable).message, throwable)
     }
 
+    suspend fun resolveLocalIdForServerId(serverId: String): Long? {
+        reportDao.getReportByServerId(serverId)?.let { return it.localId }
+        return runCatching {
+            val detail = api.getReportDetail(serverId)
+            val existing = reportDao.getReportByClientUuid(detail.clientUuid)
+            val entity = ReportEntity(
+                localId = existing?.localId ?: 0,
+                serverId = detail.id,
+                clientUuid = detail.clientUuid,
+                userId = detail.userId,
+                category = ReportCategory.fromApi(detail.category),
+                description = detail.description,
+                latitude = detail.lat,
+                longitude = detail.lng,
+                priorityScore = detail.priorityScore,
+                status = ReportStatus.fromApi(detail.status),
+                syncState = SyncState.SYNCED,
+                retryCount = 0,
+                createdAt = detail.createdAt,
+                updatedAt = detail.updatedAt,
+                assignedVolunteerId = detail.assignedVolunteerId,
+                isFlagged = detail.isFlagged,
+                lastError = null
+            )
+            val localId = if (existing != null) {
+                reportDao.updateReport(entity)
+                existing.localId
+            } else {
+                reportDao.insertReport(entity)
+            }
+            if (detail.images.isNotEmpty()) {
+                reportDao.deleteSyncedImagesForReport(localId)
+                reportDao.insertImages(detail.images.map { it.toEntity(localId) })
+            }
+            localId
+        }.getOrNull()
+    }
+
     private suspend fun upsertRemoteReport(remote: ReportDto) {
         val existing = reportDao.getReportByClientUuid(remote.clientUuid)
         val localId = if (existing != null) {

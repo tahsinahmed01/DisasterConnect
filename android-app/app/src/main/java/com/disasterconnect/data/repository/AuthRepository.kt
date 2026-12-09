@@ -1,5 +1,6 @@
 package com.disasterconnect.data.repository
 
+import com.disasterconnect.core.notifications.FcmTokenManager
 import com.disasterconnect.data.local.dao.ReportDao
 import com.disasterconnect.data.local.dao.UserDao
 import com.disasterconnect.data.remote.ApiErrorParser
@@ -27,7 +28,8 @@ class AuthRepository @Inject constructor(
     private val tokenStore: TokenStore,
     private val userDao: UserDao,
     private val reportDao: ReportDao,
-    private val errorParser: ApiErrorParser
+    private val errorParser: ApiErrorParser,
+    private val fcmTokenManager: FcmTokenManager
 ) {
     fun observeCurrentUser(): Flow<User?> =
         userDao.observeCurrentUser().map { it?.toDomain() }
@@ -46,6 +48,7 @@ class AuthRepository @Inject constructor(
         )
         userDao.clearAll()
         userDao.upsert(tokens.user.toEntity())
+        fcmTokenManager.syncCurrentToken()
         tokens.user.toDomain()
     }.recoverCatching { throwable ->
         throw IllegalStateException(errorParser.parse(throwable).message, throwable)
@@ -81,6 +84,7 @@ class AuthRepository @Inject constructor(
         )
         userDao.clearAll()
         userDao.upsert(tokens.user.toEntity())
+        fcmTokenManager.syncCurrentToken()
         tokens.user.toDomain()
     }.recoverCatching { throwable ->
         throw IllegalStateException(errorParser.parse(throwable).message, throwable)

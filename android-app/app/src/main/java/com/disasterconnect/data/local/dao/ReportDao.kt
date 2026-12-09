@@ -24,6 +24,9 @@ interface ReportDao {
     @Query("SELECT * FROM reports WHERE client_uuid = :clientUuid LIMIT 1")
     suspend fun getReportByClientUuid(clientUuid: String): ReportEntity?
 
+    @Query("SELECT * FROM reports WHERE server_id = :serverId LIMIT 1")
+    suspend fun getReportByServerId(serverId: String): ReportEntity?
+
     @Query("SELECT * FROM reports WHERE sync_state IN (:states) ORDER BY created_at ASC, local_id ASC")
     suspend fun getReportsBySyncStates(states: List<SyncState>): List<ReportEntity>
 

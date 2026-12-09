@@ -13,6 +13,7 @@ const envSchema = z.object({
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(300),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(20),
   UPLOAD_DIR: z.string().default('./uploads'),
+  FIREBASE_SERVICE_ACCOUNT_PATH: z.string().trim().optional().default(''),
 });
 
 const parsed = envSchema.safeParse(process.env);
