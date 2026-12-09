@@ -12,12 +12,17 @@ const {
   createReportBody,
   reportIdParams,
   paginationQuery,
+  listResponderFeedQuery,
   updateStatusBody,
 } = require('./reports.schemas');
 const reportsService = require('./reports.service');
 
 const router = Router();
 router.use(authenticate);
+
+router.get('/', requireResponder, validate({ query: listResponderFeedQuery }), async (req, res) => {
+  res.json(await reportsService.listResponderFeed(req.validated.query));
+});
 
 router.post('/', validate({ body: createReportBody }), async (req, res) => {
   const { report, created } = await reportsService.createReport(req.user, req.body);
@@ -35,6 +40,10 @@ router.get('/assigned', requireResponder, validate({ query: paginationQuery }), 
 
 router.get('/:id', validate({ params: reportIdParams }), async (req, res) => {
   res.json(await reportsService.getReportDetail(req.user, req.validated.params.id));
+});
+
+router.post('/:id/accept', requireResponder, validate({ params: reportIdParams }), async (req, res) => {
+  res.json(await reportsService.acceptReport(req.user, req.validated.params.id));
 });
 
 router.patch(

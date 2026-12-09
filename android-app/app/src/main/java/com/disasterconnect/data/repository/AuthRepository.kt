@@ -1,6 +1,7 @@
 package com.disasterconnect.data.repository
 
 import com.disasterconnect.core.notifications.FcmTokenManager
+import com.disasterconnect.core.realtime.RealtimeSocketClient
 import com.disasterconnect.data.local.dao.ReportDao
 import com.disasterconnect.data.local.dao.UserDao
 import com.disasterconnect.data.remote.ApiErrorParser
@@ -29,7 +30,8 @@ class AuthRepository @Inject constructor(
     private val userDao: UserDao,
     private val reportDao: ReportDao,
     private val errorParser: ApiErrorParser,
-    private val fcmTokenManager: FcmTokenManager
+    private val fcmTokenManager: FcmTokenManager,
+    private val realtimeSocketClient: RealtimeSocketClient
 ) {
     fun observeCurrentUser(): Flow<User?> =
         userDao.observeCurrentUser().map { it?.toDomain() }
@@ -49,6 +51,7 @@ class AuthRepository @Inject constructor(
         userDao.clearAll()
         userDao.upsert(tokens.user.toEntity())
         fcmTokenManager.syncCurrentToken()
+        realtimeSocketClient.connectIfAuthenticated()
         tokens.user.toDomain()
     }.recoverCatching { throwable ->
         throw IllegalStateException(errorParser.parse(throwable).message, throwable)
@@ -85,6 +88,7 @@ class AuthRepository @Inject constructor(
         userDao.clearAll()
         userDao.upsert(tokens.user.toEntity())
         fcmTokenManager.syncCurrentToken()
+        realtimeSocketClient.connectIfAuthenticated()
         tokens.user.toDomain()
     }.recoverCatching { throwable ->
         throw IllegalStateException(errorParser.parse(throwable).message, throwable)
@@ -135,6 +139,7 @@ class AuthRepository @Inject constructor(
     }
 
     suspend fun logout() {
+        realtimeSocketClient.disconnect()
         val refreshToken = tokenStore.getRefreshToken()
         if (!refreshToken.isNullOrBlank()) {
             runCatching { authApi.logout(RefreshRequestDto(refreshToken)) }

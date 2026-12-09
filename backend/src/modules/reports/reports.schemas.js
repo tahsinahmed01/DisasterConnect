@@ -28,6 +28,44 @@ const paginationQuery = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
+const nearFilterSchema = z
+  .string()
+  .trim()
+  .transform((raw, ctx) => {
+    const parts = raw.split(',').map((p) => Number(p.trim()));
+    if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'near must be formatted as lat,lng,radius_km',
+      });
+      return z.NEVER;
+    }
+    const [lat, lng, radiusKm] = parts;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180 || radiusKm <= 0 || radiusKm > 200) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'near coordinates out of range or radius_km not in (0, 200]',
+      });
+      return z.NEVER;
+    }
+    return { lat, lng, radiusKm };
+  });
+
+const listResponderFeedQuery = z
+  .object({
+    category: z.enum(CATEGORIES).optional(),
+    status: z.enum(REPORT_STATUSES).optional(),
+    priority_min: z.coerce.number().int().min(0).max(100).optional(),
+    priority_max: z.coerce.number().int().min(0).max(100).optional(),
+    near: nearFilterSchema.optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .refine(
+    (q) => q.priority_min === undefined || q.priority_max === undefined || q.priority_min <= q.priority_max,
+    { message: 'priority_min cannot be greater than priority_max' },
+  );
+
 const updateStatusBody = z.object({
   status: z.enum(REPORT_STATUSES),
   note: z.string().trim().max(500).nullable().optional(),
@@ -40,5 +78,6 @@ module.exports = {
   createReportBody,
   reportIdParams,
   paginationQuery,
+  listResponderFeedQuery,
   updateStatusBody,
 };

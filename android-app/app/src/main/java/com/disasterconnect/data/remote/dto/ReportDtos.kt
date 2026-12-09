@@ -106,3 +106,25 @@ data class ReportListDto(
     val data: List<ReportDto>,
     val meta: PageMetaDto
 )
+
+@Serializable
+data class ResponderPageMetaDto(
+    val page: Int,
+    val limit: Int,
+    val offset: Int,
+    val total: Int
+)
+
+@Serializable
+data class ResponderReportListDto(
+    val data: List<ReportDto>,
+    val meta: ResponderPageMetaDto
+)
+
+@Serializable
+data class UpdateStatusRequestDto(
+    val status: String,
+    val note: String? = null,
+    @SerialName("volunteer_id")
+    val volunteerId: String? = null
+)

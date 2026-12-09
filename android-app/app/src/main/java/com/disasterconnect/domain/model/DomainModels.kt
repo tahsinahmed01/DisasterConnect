@@ -147,3 +147,14 @@ data class Announcement(
     val publishedAt: String?,
     val createdAt: String
 )
+
+data class AdminStats(
+    val totalReports: Int,
+    val flaggedReports: Int,
+    val pendingVolunteers: Int,
+    val totalUsers: Int,
+    val activeFacilities: Int,
+    val publishedAnnouncements: Int,
+    val reportsByStatus: Map<String, Int>,
+    val reportsByCategory: Map<String, Int>
+)

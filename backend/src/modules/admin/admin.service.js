@@ -72,7 +72,10 @@ async function updateReportPriority(adminUser, reportId, { priority_score: prior
     );
     if (!rows[0]) throw AppError.notFound('Report not found');
 
-    await client.query('UPDATE reports SET priority_score = $2 WHERE id = $1', [reportId, priorityScore]);
+    await client.query(
+      'UPDATE reports SET priority_score = $2, priority_overridden = TRUE WHERE id = $1',
+      [reportId, priorityScore],
+    );
     await client.query(
       `INSERT INTO report_status_history (report_id, changed_by, old_status, new_status, note)
        VALUES ($1, $2, $3, $3, $4)`,
@@ -83,9 +86,46 @@ async function updateReportPriority(adminUser, reportId, { priority_score: prior
   return reportsService.getReportDetail(adminUser, reportId);
 }
 
+async function getStats() {
+  const [summaryRes, statusRes, categoryRes, usersRes, facilitiesRes, announcementsRes] = await Promise.all([
+    db.query(
+      `SELECT COUNT(*)::int AS total_reports,
+              COUNT(*) FILTER (WHERE is_flagged = TRUE)::int AS flagged_reports
+       FROM reports`,
+    ),
+    db.query('SELECT status, COUNT(*)::int AS count FROM reports GROUP BY status'),
+    db.query('SELECT category, COUNT(*)::int AS count FROM reports GROUP BY category'),
+    db.query(
+      `SELECT COUNT(*)::int AS total_users,
+              COUNT(*) FILTER (WHERE role = 'volunteer' AND is_approved = FALSE)::int AS pending_volunteers
+       FROM users`,
+    ),
+    db.query('SELECT COUNT(*)::int AS active_facilities FROM facilities WHERE is_active = TRUE'),
+    db.query('SELECT COUNT(*)::int AS published_announcements FROM announcements WHERE is_published = TRUE'),
+  ]);
+
+  const reportsByStatus = {};
+  for (const row of statusRes.rows) reportsByStatus[row.status] = row.count;
+
+  const reportsByCategory = {};
+  for (const row of categoryRes.rows) reportsByCategory[row.category] = row.count;
+
+  return {
+    total_reports: summaryRes.rows[0].total_reports,
+    flagged_reports: summaryRes.rows[0].flagged_reports,
+    pending_volunteers: usersRes.rows[0].pending_volunteers,
+    total_users: usersRes.rows[0].total_users,
+    active_facilities: facilitiesRes.rows[0].active_facilities,
+    published_announcements: announcementsRes.rows[0].published_announcements,
+    reports_by_status: reportsByStatus,
+    reports_by_category: reportsByCategory,
+  };
+}
+
 module.exports = {
   listUsers,
   updateUser,
   flagReport,
   updateReportPriority,
+  getStats,
 };

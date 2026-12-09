@@ -2,7 +2,9 @@ const db = require('../../db/pool');
 const AppError = require('../../utils/AppError');
 const { MAX_FILES } = require('../../middleware/upload.middleware');
 const { findProbableDuplicate } = require('./duplicate');
+const { computePriorityForReport } = require('./priority');
 const notificationService = require('../../services/notification.service');
+const socketService = require('../../services/socket.service');
 
 // Validated status workflow transitions:
 // submitted -> under_review -> assigned -> in_progress -> resolved
@@ -45,12 +47,13 @@ async function findById(id) {
  */
 async function createReport(user, { client_uuid: clientUuid, category, description, lat, lng }) {
   const { id, created } = await db.withTransaction(async (client) => {
+    const initialPriority = await computePriorityForReport(client, { category, lat, lng });
     const inserted = await client.query(
-      `INSERT INTO reports (client_uuid, user_id, category, description, location)
-       VALUES ($1, $2, $3, $4, ST_SetSRID(ST_MakePoint($5, $6), 4326)::geography)
+      `INSERT INTO reports (client_uuid, user_id, category, description, location, priority_score)
+       VALUES ($1, $2, $3, $4, ST_SetSRID(ST_MakePoint($5, $6), 4326)::geography, $7)
        ON CONFLICT (client_uuid) DO NOTHING
        RETURNING id, status`,
-      [clientUuid, user.id, category, description, lng, lat],
+      [clientUuid, user.id, category, description, lng, lat, initialPriority],
     );
 
     if (inserted.rows[0]) {
@@ -89,6 +92,7 @@ async function createReport(user, { client_uuid: clientUuid, category, descripti
 
   const report = await findById(id);
   if (created && report) {
+    socketService.emitReportCreated(report);
     void notificationService.notifyNewReportToVolunteers(report);
   }
   return { report, created };
@@ -116,23 +120,149 @@ function listAssigned(user, pagination) {
   return listPage('r.assigned_volunteer_id = $1', [user.id], pagination);
 }
 
-/** Loads a report and enforces: owner, assigned (approved) volunteer, or admin. */
+/** Responder feed with dynamic filters + PostGIS radius + priority_score DESC, created_at ASC sort. */
+async function listResponderFeed({
+  category,
+  status,
+  priority_min: priorityMin,
+  priority_max: priorityMax,
+  near,
+  page,
+  limit,
+}) {
+  const conditions = [];
+  const params = [];
+
+  if (category) {
+    params.push(category);
+    conditions.push(`r.category = $${params.length}`);
+  }
+  if (status) {
+    params.push(status);
+    conditions.push(`r.status = $${params.length}`);
+  }
+  if (priorityMin !== undefined) {
+    params.push(priorityMin);
+    conditions.push(`r.priority_score >= $${params.length}`);
+  }
+  if (priorityMax !== undefined) {
+    params.push(priorityMax);
+    conditions.push(`r.priority_score <= $${params.length}`);
+  }
+  if (near) {
+    params.push(near.lng, near.lat, near.radiusKm * 1000);
+    const lngIdx = params.length - 2;
+    const latIdx = params.length - 1;
+    const radIdx = params.length;
+    conditions.push(
+      `ST_DWithin(r.location, ST_SetSRID(ST_MakePoint($${lngIdx}, $${latIdx}), 4326)::geography, $${radIdx})`,
+    );
+  }
+
+  const whereSql = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  const offset = (page - 1) * limit;
+
+  const [rowsRes, countRes] = await Promise.all([
+    db.query(
+      `${REPORT_SELECT} ${whereSql}
+       ORDER BY r.priority_score DESC, r.created_at ASC, r.id ASC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, limit, offset],
+    ),
+    db.query(`SELECT COUNT(*)::int AS total FROM reports r ${whereSql}`, params),
+  ]);
+
+  return {
+    data: rowsRes.rows,
+    meta: {
+      page,
+      limit,
+      offset,
+      total: countRes.rows[0].total,
+    },
+  };
+}
+
+/** Loads a report and enforces: owner, admin, or approved volunteer. */
 async function getAuthorizedReport(user, id) {
   const report = await findById(id);
   if (!report) throw AppError.notFound('Report not found');
 
-  const isOwner = report.user_id === user.id;
-  const isAdmin = user.role === 'admin';
-  const isAssigned = user.role === 'volunteer' && report.assigned_volunteer_id === user.id;
-
-  if (isOwner || isAdmin) return report;
-  if (isAssigned) {
+  if (report.user_id === user.id || user.role === 'admin') {
+    return report;
+  }
+  if (user.role === 'volunteer') {
     if (!user.is_approved) {
       throw AppError.forbidden('Volunteer account is pending admin approval', 'VOLUNTEER_NOT_APPROVED');
     }
     return report;
   }
   throw AppError.forbidden('You are not allowed to view this report');
+}
+
+/**
+ * Atomic assignment accept: only succeeds if status is still submitted or under_review.
+ * Returns HTTP 409 Conflict if another responder accepted first.
+ */
+async function acceptReport(user, id) {
+  const { oldStatus } = await db.withTransaction(async (client) => {
+    const updated = await client.query(
+      `WITH prev AS (
+         SELECT id, status AS old_status
+         FROM reports
+         WHERE id = $1
+       )
+       UPDATE reports r
+       SET status = 'assigned',
+           assigned_volunteer_id = $2,
+           updated_at = NOW()
+       FROM prev
+       WHERE r.id = prev.id
+         AND r.status IN ('submitted', 'under_review')
+       RETURNING r.id, prev.old_status`,
+      [id, user.id],
+    );
+
+    if (!updated.rows[0]) {
+      const exists = await client.query('SELECT id FROM reports WHERE id = $1', [id]);
+      if (!exists.rows[0]) throw AppError.notFound('Report not found');
+      throw AppError.conflict(
+        'Report has already been assigned or is no longer open',
+        'REPORT_ALREADY_ASSIGNED',
+      );
+    }
+
+    const prevStatus = updated.rows[0].old_status;
+
+    await client.query(
+      `INSERT INTO assignments (report_id, volunteer_id)
+       VALUES ($1, $2)
+       ON CONFLICT (report_id)
+       DO UPDATE SET volunteer_id = EXCLUDED.volunteer_id, accepted_at = NOW()`,
+      [id, user.id],
+    );
+
+    await client.query(
+      `INSERT INTO report_status_history (report_id, changed_by, old_status, new_status, note)
+       VALUES ($1, $2, $3, 'assigned', 'Accepted by responder')`,
+      [id, user.id, prevStatus],
+    );
+
+    return { oldStatus: prevStatus };
+  });
+
+  const detail = await getReportDetail(user, id);
+  socketService.emitReportStatusChanged(detail, {
+    oldStatus,
+    newStatus: 'assigned',
+    note: 'Accepted by responder',
+  });
+  void notificationService.notifyReportStatusChanged(detail, {
+    oldStatus,
+    newStatus: 'assigned',
+    note: 'Accepted by responder',
+  });
+  return detail;
 }
 
 async function getReportDetail(user, id) {
@@ -226,6 +356,11 @@ async function updateReportStatus(user, id, { status: nextStatus, note, voluntee
   });
 
   const detail = await getReportDetail(user, id);
+  socketService.emitReportStatusChanged(detail, {
+    oldStatus,
+    newStatus: nextStatus,
+    note,
+  });
   void notificationService.notifyReportStatusChanged(detail, {
     oldStatus,
     newStatus: nextStatus,
@@ -269,7 +404,10 @@ module.exports = {
   createReport,
   listMine,
   listAssigned,
+  listResponderFeed,
+  acceptReport,
   getReportDetail,
+  isTransitionAllowed,
   updateReportStatus,
   assertCanUploadImages,
   addImages,

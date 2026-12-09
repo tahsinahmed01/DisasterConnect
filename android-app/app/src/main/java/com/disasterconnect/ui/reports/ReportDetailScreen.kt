@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,18 +27,24 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,7 +61,9 @@ import com.disasterconnect.domain.model.ReportCategory
 import com.disasterconnect.domain.model.ReportStatus
 import com.disasterconnect.domain.model.StatusHistoryEntry
 import com.disasterconnect.domain.model.SyncState
+import com.disasterconnect.domain.model.UserRole
 import com.disasterconnect.ui.components.ErrorBanner
+import com.disasterconnect.ui.components.PriorityBadge
 import com.disasterconnect.ui.components.ReportStatusBadge
 import com.disasterconnect.ui.components.SyncStateBadge
 import com.disasterconnect.ui.components.formatTimestamp
@@ -70,17 +80,22 @@ fun ReportDetailScreen(
     ReportDetailContent(
         uiState = uiState,
         onRetrySync = viewModel::retrySync,
+        onAcceptReport = viewModel::acceptReport,
+        onUpdateStatus = viewModel::updateStatus,
         onNavigateBack = onNavigateBack
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ReportDetailContent(
     uiState: ReportDetailUiState,
     onRetrySync: () -> Unit,
+    onAcceptReport: () -> Unit,
+    onUpdateStatus: (ReportStatus, String?) -> Unit,
     onNavigateBack: () -> Unit
 ) {
+    var statusNote by rememberSaveable(uiState.report?.localId) { mutableStateOf("") }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -138,15 +153,100 @@ fun ReportDetailContent(
                 if (report.isFlagged && report.status != ReportStatus.FLAGGED) {
                     ReportStatusBadge(status = ReportStatus.FLAGGED)
                 }
-                Text(
-                    text = "Priority: ${report.priorityScore}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                PriorityBadge(score = report.priorityScore)
             }
 
             if (uiState.errorMessage != null) {
                 ErrorBanner(message = uiState.errorMessage)
+            }
+
+            if (uiState.actionMessage != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer
+                    )
+                ) {
+                    Text(
+                        text = uiState.actionMessage,
+                        modifier = Modifier.padding(14.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+
+            val currentUser = uiState.currentUser
+            val canActAsResponder = report.serverId != null && currentUser != null && (
+                currentUser.role == UserRole.ADMIN ||
+                    (currentUser.role == UserRole.VOLUNTEER && currentUser.isApproved)
+                )
+            if (canActAsResponder && currentUser != null) {
+                val nextStatuses = allowedNextStatuses(currentUser.role, report.status)
+                val canAccept = report.status == ReportStatus.SUBMITTED ||
+                    report.status == ReportStatus.UNDER_REVIEW
+                if (canAccept || nextStatuses.isNotEmpty()) {
+                    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Responder Actions",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (canAccept) {
+                                Button(
+                                    onClick = onAcceptReport,
+                                    enabled = !uiState.isUpdatingAction,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    if (uiState.isUpdatingAction) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else {
+                                        Text("Accept Request")
+                                    }
+                                }
+                            }
+                            if (nextStatuses.isNotEmpty()) {
+                                OutlinedTextField(
+                                    value = statusNote,
+                                    onValueChange = { statusNote = it },
+                                    label = { Text("Update Note (optional)") },
+                                    singleLine = false,
+                                    maxLines = 2,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                    text = "Update Status",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    nextStatuses.forEach { targetStatus ->
+                                        OutlinedButton(
+                                            onClick = {
+                                                val noteToSend = statusNote.trim().ifBlank { null }
+                                                onUpdateStatus(targetStatus, noteToSend)
+                                                statusNote = ""
+                                            },
+                                            enabled = !uiState.isUpdatingAction
+                                        ) {
+                                            Text(targetStatus.label)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             if (report.syncState == SyncState.PENDING || report.syncState == SyncState.FAILED) {
@@ -433,7 +533,50 @@ private fun ReportDetailScreenPreview() {
                 )
             ),
             onRetrySync = {},
+            onAcceptReport = {},
+            onUpdateStatus = { _, _ -> },
             onNavigateBack = {}
         )
+    }
+}
+
+private fun allowedNextStatuses(role: UserRole, current: ReportStatus): List<ReportStatus> {
+    val isAdmin = role == UserRole.ADMIN
+    return when (current) {
+        ReportStatus.SUBMITTED -> buildList {
+            add(ReportStatus.UNDER_REVIEW)
+            if (isAdmin) {
+                add(ReportStatus.REJECTED)
+                add(ReportStatus.FLAGGED)
+            }
+        }
+        ReportStatus.UNDER_REVIEW -> buildList {
+            add(ReportStatus.ASSIGNED)
+            if (isAdmin) {
+                add(ReportStatus.REJECTED)
+                add(ReportStatus.FLAGGED)
+            }
+        }
+        ReportStatus.ASSIGNED -> buildList {
+            add(ReportStatus.IN_PROGRESS)
+            if (isAdmin) {
+                add(ReportStatus.REJECTED)
+                add(ReportStatus.FLAGGED)
+            }
+        }
+        ReportStatus.IN_PROGRESS -> buildList {
+            add(ReportStatus.RESOLVED)
+            if (isAdmin) {
+                add(ReportStatus.REJECTED)
+                add(ReportStatus.FLAGGED)
+            }
+        }
+        ReportStatus.FLAGGED -> if (isAdmin) {
+            listOf(ReportStatus.UNDER_REVIEW, ReportStatus.REJECTED)
+        } else {
+            emptyList()
+        }
+        ReportStatus.REJECTED -> if (isAdmin) listOf(ReportStatus.UNDER_REVIEW) else emptyList()
+        ReportStatus.RESOLVED -> emptyList()
     }
 }

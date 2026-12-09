@@ -5,6 +5,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.disasterconnect.core.network.NetworkMonitor
 import com.disasterconnect.core.notifications.NotificationHelper
+import com.disasterconnect.core.realtime.RealtimeSocketClient
 import com.disasterconnect.data.sync.SyncScheduler
 import dagger.hilt.android.HiltAndroidApp
 import java.io.File
@@ -28,6 +29,9 @@ class DisasterConnectApp : Application(), Configuration.Provider {
     @Inject
     lateinit var syncScheduler: SyncScheduler
 
+    @Inject
+    lateinit var realtimeSocketClient: RealtimeSocketClient
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override val workManagerConfiguration: Configuration
@@ -40,6 +44,7 @@ class DisasterConnectApp : Application(), Configuration.Provider {
         initOsmdroid()
         NotificationHelper.createNotificationChannels(this)
         observeNetworkForSync()
+        realtimeSocketClient.startObservingLifecycle()
     }
 
     private fun initOsmdroid() {

@@ -110,6 +110,32 @@ fun ReportStatusBadge(
 }
 
 @Composable
+fun PriorityBadge(
+    score: Int,
+    modifier: Modifier = Modifier
+) {
+    val (bg, fg, label) = when {
+        score >= 60 -> Triple(EmergencyRedContainer, EmergencyRed, "P$score High")
+        score >= 35 -> Triple(WarningAmberContainer, WarningAmber, "P$score Med")
+        else -> Triple(InfoBlueContainer, InfoBlue, "P$score Low")
+    }
+
+    Surface(
+        modifier = modifier,
+        color = bg,
+        shape = MaterialTheme.shapes.small
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = fg
+        )
+    }
+}
+
+@Composable
 fun FacilityTypeBadge(
     type: FacilityType,
     modifier: Modifier = Modifier

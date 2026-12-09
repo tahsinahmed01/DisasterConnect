@@ -8,13 +8,19 @@ import com.disasterconnect.data.local.entity.ReportImageEntity
 import com.disasterconnect.data.remote.ApiErrorParser
 import com.disasterconnect.data.remote.api.DisasterConnectApi
 import com.disasterconnect.data.remote.dto.CreateReportRequestDto
+import com.disasterconnect.data.remote.dto.FlagReportRequestDto
+import com.disasterconnect.data.remote.dto.ReportDetailDto
 import com.disasterconnect.data.remote.dto.ReportDto
 import com.disasterconnect.data.remote.dto.SyncReportItemRequestDto
 import com.disasterconnect.data.remote.dto.SyncReportsRequestDto
+import com.disasterconnect.data.remote.dto.UpdatePriorityRequestDto
+import com.disasterconnect.data.remote.dto.UpdateStatusRequestDto
 import com.disasterconnect.data.remote.toDomain
 import com.disasterconnect.data.remote.toEntity
+import com.disasterconnect.data.remote.toReportDto
 import com.disasterconnect.data.security.TokenStore
 import com.disasterconnect.data.sync.SyncScheduler
+import com.disasterconnect.domain.model.AdminStats
 import com.disasterconnect.domain.model.Report
 import com.disasterconnect.domain.model.ReportCategory
 import com.disasterconnect.domain.model.ReportImage
@@ -28,6 +34,8 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -60,8 +68,18 @@ class ReportRepository @Inject constructor(
 ) {
     private val syncMutex = Mutex()
 
-    fun observeMyReports(): Flow<List<Report>> =
-        reportDao.observeAllReports().map { list -> list.map { it.toDomain() } }
+    fun observeMyReports(): Flow<List<Report>> = flow {
+        val currentUserId = tokenStore.getUserId()
+        val source = if (!currentUserId.isNullOrBlank()) {
+            reportDao.observeReportsByUserId(currentUserId)
+        } else {
+            reportDao.observeAllReports()
+        }
+        emitAll(source.map { list -> list.map { it.toDomain() } })
+    }
+
+    fun observeResponderFeed(): Flow<List<Report>> =
+        reportDao.observeResponderFeed().map { list -> list.map { it.toDomain() } }
 
     fun observeReportByLocalId(localId: Long): Flow<Report?> =
         reportDao.observeReportByLocalId(localId).map { it?.toDomain() }
@@ -530,6 +548,103 @@ class ReportRepository @Inject constructor(
             }
             localId
         }.getOrNull()
+    }
+
+    suspend fun upsertRealtimeReport(remote: ReportDto) {
+        upsertRemoteReport(remote)
+    }
+
+    suspend fun refreshResponderFeed(
+        category: ReportCategory? = null,
+        status: ReportStatus? = null,
+        priorityMin: Int? = null,
+        priorityMax: Int? = null,
+        near: String? = null,
+        page: Int = 1,
+        limit: Int = 50
+    ): Result<Unit> = runCatching {
+        val remote = api.getResponderFeed(
+            category = category?.apiValue,
+            status = status?.apiValue,
+            priorityMin = priorityMin,
+            priorityMax = priorityMax,
+            near = near,
+            page = page,
+            limit = limit
+        )
+        for (item in remote.data) {
+            upsertRemoteReport(item)
+        }
+    }.recoverCatching { throwable ->
+        throw IllegalStateException(errorParser.parse(throwable).message, throwable)
+    }
+
+    suspend fun acceptReport(serverId: String): Result<ReportDetailDto> = runCatching {
+        val detail = api.acceptReport(serverId)
+        upsertRemoteReport(detail.toReportDto())
+        detail
+    }.recoverCatching { throwable ->
+        throw IllegalStateException(errorParser.parse(throwable).message, throwable)
+    }
+
+    suspend fun updateReportStatus(
+        serverId: String,
+        status: ReportStatus,
+        note: String?
+    ): Result<ReportDetailDto> = runCatching {
+        val detail = api.updateReportStatus(
+            id = serverId,
+            request = UpdateStatusRequestDto(
+                status = status.apiValue,
+                note = note?.trim()?.takeIf { it.isNotEmpty() }
+            )
+        )
+        upsertRemoteReport(detail.toReportDto())
+        detail
+    }.recoverCatching { throwable ->
+        throw IllegalStateException(errorParser.parse(throwable).message, throwable)
+    }
+
+    suspend fun flagReport(
+        serverId: String,
+        isFlagged: Boolean,
+        note: String? = null
+    ): Result<ReportDetailDto> = runCatching {
+        val detail = api.flagReport(
+            id = serverId,
+            request = FlagReportRequestDto(
+                isFlagged = isFlagged,
+                note = note?.trim()?.takeIf { it.isNotEmpty() }
+            )
+        )
+        upsertRemoteReport(detail.toReportDto())
+        detail
+    }.recoverCatching { throwable ->
+        throw IllegalStateException(errorParser.parse(throwable).message, throwable)
+    }
+
+    suspend fun overrideReportPriority(
+        serverId: String,
+        priorityScore: Int,
+        note: String? = null
+    ): Result<ReportDetailDto> = runCatching {
+        val detail = api.updateReportPriority(
+            id = serverId,
+            request = UpdatePriorityRequestDto(
+                priorityScore = priorityScore.coerceIn(0, 100),
+                note = note?.trim()?.takeIf { it.isNotEmpty() }
+            )
+        )
+        upsertRemoteReport(detail.toReportDto())
+        detail
+    }.recoverCatching { throwable ->
+        throw IllegalStateException(errorParser.parse(throwable).message, throwable)
+    }
+
+    suspend fun fetchAdminStats(): Result<AdminStats> = runCatching {
+        api.getAdminStats().toDomain()
+    }.recoverCatching { throwable ->
+        throw IllegalStateException(errorParser.parse(throwable).message, throwable)
     }
 
     private suspend fun upsertRemoteReport(remote: ReportDto) {

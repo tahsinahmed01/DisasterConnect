@@ -6,11 +6,14 @@ import com.disasterconnect.data.local.entity.ReportEntity
 import com.disasterconnect.data.local.entity.ReportImageEntity
 import com.disasterconnect.data.local.entity.UserEntity
 import com.disasterconnect.data.remote.dto.AnnouncementDto
+import com.disasterconnect.data.remote.dto.AdminStatsDto
 import com.disasterconnect.data.remote.dto.FacilityDto
+import com.disasterconnect.data.remote.dto.ReportDetailDto
 import com.disasterconnect.data.remote.dto.ReportDto
 import com.disasterconnect.data.remote.dto.ReportImageDto
 import com.disasterconnect.data.remote.dto.StatusHistoryEntryDto
 import com.disasterconnect.data.remote.dto.UserDto
+import com.disasterconnect.domain.model.AdminStats
 import com.disasterconnect.domain.model.AnnouncementSeverity
 import com.disasterconnect.domain.model.FacilityType
 import com.disasterconnect.domain.model.ReportCategory
@@ -101,4 +104,32 @@ fun AnnouncementDto.toEntity(): AnnouncementEntity = AnnouncementEntity(
     isPublished = isPublished,
     publishedAt = publishedAt,
     createdAt = createdAt
+)
+
+fun ReportDetailDto.toReportDto(): ReportDto = ReportDto(
+    id = id,
+    clientUuid = clientUuid,
+    userId = userId,
+    category = category,
+    description = description,
+    lat = lat,
+    lng = lng,
+    priorityScore = priorityScore,
+    status = status,
+    isFlagged = isFlagged,
+    assignedVolunteerId = assignedVolunteerId,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    images = images
+)
+
+fun AdminStatsDto.toDomain(): AdminStats = AdminStats(
+    totalReports = totalReports,
+    flaggedReports = flaggedReports,
+    pendingVolunteers = pendingVolunteers,
+    totalUsers = totalUsers,
+    activeFacilities = activeFacilities,
+    publishedAnnouncements = publishedAnnouncements,
+    reportsByStatus = reportsByStatus,
+    reportsByCategory = reportsByCategory
 )

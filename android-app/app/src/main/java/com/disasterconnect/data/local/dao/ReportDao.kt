@@ -15,6 +15,12 @@ interface ReportDao {
     @Query("SELECT * FROM reports ORDER BY created_at DESC, local_id DESC")
     fun observeAllReports(): Flow<List<ReportEntity>>
 
+    @Query("SELECT * FROM reports WHERE user_id = :userId ORDER BY created_at DESC, local_id DESC")
+    fun observeReportsByUserId(userId: String): Flow<List<ReportEntity>>
+
+    @Query("SELECT * FROM reports ORDER BY priority_score DESC, created_at ASC, local_id ASC")
+    fun observeResponderFeed(): Flow<List<ReportEntity>>
+
     @Query("SELECT * FROM reports WHERE local_id = :localId LIMIT 1")
     fun observeReportByLocalId(localId: Long): Flow<ReportEntity?>
 

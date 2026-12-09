@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -24,6 +25,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.disasterconnect.core.notifications.NotificationDeepLink
+import com.disasterconnect.ui.admin.AdminReportsScreen
+import com.disasterconnect.ui.admin.AdminStatsScreen
 import com.disasterconnect.ui.announcements.AnnouncementsScreen
 import com.disasterconnect.ui.auth.LoginScreen
 import com.disasterconnect.ui.auth.RegisterScreen
@@ -34,12 +37,21 @@ import com.disasterconnect.ui.profile.ProfileScreen
 import com.disasterconnect.ui.reports.CreateReportScreen
 import com.disasterconnect.ui.reports.MyReportsScreen
 import com.disasterconnect.ui.reports.ReportDetailScreen
+import com.disasterconnect.ui.responder.PendingApprovalScreen
+import com.disasterconnect.ui.responder.ResponderHomeScreen
+import com.disasterconnect.ui.responder.ResponderMapScreen
+import kotlinx.coroutines.launch
 
 private object Routes {
     const val SPLASH = "splash"
     const val LOGIN = "login"
     const val REGISTER = "register"
     const val HOME = "home"
+    const val RESPONDER_HOME = "responder_home"
+    const val RESPONDER_MAP = "responder_map"
+    const val VOLUNTEER_PENDING = "volunteer_pending"
+    const val ADMIN_REPORTS = "admin_reports"
+    const val ADMIN_STATS = "admin_stats"
     const val PROFILE = "profile"
     const val CREATE_REPORT = "create_report"
     const val MY_REPORTS = "my_reports"
@@ -48,6 +60,14 @@ private object Routes {
     const val REPORT_DETAIL = "report_detail/{localId}"
 
     fun reportDetail(localId: Long): String = "report_detail/$localId"
+
+    fun routeForDestination(destination: StartupDestination): String = when (destination) {
+        StartupDestination.CitizenHome -> HOME
+        StartupDestination.ResponderHome -> RESPONDER_HOME
+        StartupDestination.VolunteerPending -> VOLUNTEER_PENDING
+        StartupDestination.AdminHome -> ADMIN_REPORTS
+        StartupDestination.Login, StartupDestination.Loading -> LOGIN
+    }
 }
 
 @Composable
@@ -113,14 +133,11 @@ fun DisasterConnectNavHost(
         ) {
         composable(Routes.SPLASH) {
             LaunchedEffect(startupDestination) {
-                when (startupDestination) {
-                    StartupDestination.Home -> navController.navigate(Routes.HOME) {
+                if (startupDestination != StartupDestination.Loading) {
+                    val target = Routes.routeForDestination(startupDestination)
+                    navController.navigate(target) {
                         popUpTo(Routes.SPLASH) { inclusive = true }
                     }
-                    StartupDestination.Login -> navController.navigate(Routes.LOGIN) {
-                        popUpTo(Routes.SPLASH) { inclusive = true }
-                    }
-                    StartupDestination.Loading -> Unit
                 }
             }
             Column(
@@ -138,10 +155,14 @@ fun DisasterConnectNavHost(
         }
 
         composable(Routes.LOGIN) {
+            val scope = rememberCoroutineScope()
             LoginScreen(
                 onLoginSuccess = {
-                    navController.navigate(Routes.HOME) {
-                        popUpTo(Routes.LOGIN) { inclusive = true }
+                    scope.launch {
+                        val target = Routes.routeForDestination(startupViewModel.resolveHomeDestination())
+                        navController.navigate(target) {
+                            popUpTo(Routes.LOGIN) { inclusive = true }
+                        }
                     }
                 },
                 onNavigateToRegister = {
@@ -151,12 +172,67 @@ fun DisasterConnectNavHost(
         }
 
         composable(Routes.REGISTER) {
+            val scope = rememberCoroutineScope()
             RegisterScreen(
                 onRegisterSuccess = {
-                    navController.navigate(Routes.HOME) {
-                        popUpTo(Routes.LOGIN) { inclusive = true }
+                    scope.launch {
+                        val target = Routes.routeForDestination(startupViewModel.resolveHomeDestination())
+                        navController.navigate(target) {
+                            popUpTo(Routes.LOGIN) { inclusive = true }
+                        }
                     }
                 },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Routes.VOLUNTEER_PENDING) {
+            PendingApprovalScreen(
+                onOpenFacilities = { navController.navigate(Routes.FACILITIES) },
+                onOpenAnnouncements = { navController.navigate(Routes.ANNOUNCEMENTS) },
+                onOpenProfile = { navController.navigate(Routes.PROFILE) },
+                onApproved = {
+                    navController.navigate(Routes.RESPONDER_HOME) {
+                        popUpTo(Routes.VOLUNTEER_PENDING) { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        composable(Routes.RESPONDER_HOME) {
+            ResponderHomeScreen(
+                onOpenMap = { navController.navigate(Routes.RESPONDER_MAP) },
+                onReportClick = { localId ->
+                    navController.navigate(Routes.reportDetail(localId))
+                },
+                onOpenFacilities = { navController.navigate(Routes.FACILITIES) },
+                onOpenAnnouncements = { navController.navigate(Routes.ANNOUNCEMENTS) },
+                onOpenProfile = { navController.navigate(Routes.PROFILE) }
+            )
+        }
+
+        composable(Routes.RESPONDER_MAP) {
+            ResponderMapScreen(
+                onNavigateBack = { navController.popBackStack() },
+                onOpenReportDetail = { localId ->
+                    navController.navigate(Routes.reportDetail(localId))
+                }
+            )
+        }
+
+        composable(Routes.ADMIN_REPORTS) {
+            AdminReportsScreen(
+                onOpenStats = { navController.navigate(Routes.ADMIN_STATS) },
+                onOpenMap = { navController.navigate(Routes.RESPONDER_MAP) },
+                onOpenReportDetail = { localId ->
+                    navController.navigate(Routes.reportDetail(localId))
+                },
+                onOpenProfile = { navController.navigate(Routes.PROFILE) }
+            )
+        }
+
+        composable(Routes.ADMIN_STATS) {
+            AdminStatsScreen(
                 onNavigateBack = { navController.popBackStack() }
             )
         }

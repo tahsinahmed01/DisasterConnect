@@ -28,6 +28,11 @@ const {
 const router = Router();
 router.use(authenticate, requireRole('admin'));
 
+// Dashboard stats
+router.get('/stats', async (req, res) => {
+  res.json(await adminService.getStats());
+});
+
 // Users management
 router.get('/users', validate({ query: listUsersQuery }), async (req, res) => {
   res.json(await adminService.listUsers(req.validated.query));

@@ -1,15 +1,24 @@
+const http = require('http');
 const env = require('./config/env');
 const logger = require('./config/logger');
 const app = require('./app');
 const { pool } = require('./db/pool');
+const { initSocketServer, closeSocketServer } = require('./services/socket.service');
+const { startPriorityScheduler } = require('./modules/reports/priority');
 
-const server = app.listen(env.PORT, () => {
+const httpServer = http.createServer(app);
+initSocketServer(httpServer);
+const stopPriorityScheduler = startPriorityScheduler();
+
+const server = httpServer.listen(env.PORT, () => {
   logger.info(`DisasterConnect API listening on port ${env.PORT} (${env.NODE_ENV})`);
 });
 
 function shutdown(signal) {
   logger.info(`${signal} received, shutting down`);
+  stopPriorityScheduler();
   server.close(async () => {
+    await closeSocketServer();
     await pool.end();
     process.exit(0);
   });

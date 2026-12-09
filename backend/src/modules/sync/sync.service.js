@@ -1,7 +1,10 @@
 const db = require('../../db/pool');
 const { findProbableDuplicate } = require('../reports/duplicate');
+const { computePriorityForReport } = require('../reports/priority');
+const { findById } = require('../reports/reports.service');
 const { syncReportItemSchema } = require('./sync.schemas');
 const notificationService = require('../../services/notification.service');
+const socketService = require('../../services/socket.service');
 
 function formatZodIssues(issues) {
   return issues
@@ -28,12 +31,17 @@ async function processSingleItem(user, rawItem) {
 
   try {
     return await db.withTransaction(async (client) => {
+      const initialPriority = await computePriorityForReport(client, {
+        category,
+        lat: latitude,
+        lng: longitude,
+      });
       const inserted = await client.query(
-        `INSERT INTO reports (client_uuid, user_id, category, description, location)
-         VALUES ($1, $2, $3, $4, ST_SetSRID(ST_MakePoint($5, $6), 4326)::geography)
+        `INSERT INTO reports (client_uuid, user_id, category, description, location, priority_score)
+         VALUES ($1, $2, $3, $4, ST_SetSRID(ST_MakePoint($5, $6), 4326)::geography, $7)
          ON CONFLICT (client_uuid) DO NOTHING
          RETURNING id, status`,
-        [clientUuid, user.id, category, description, longitude, latitude],
+        [clientUuid, user.id, category, description, longitude, latitude, initialPriority],
       );
 
       if (inserted.rows[0]) {
@@ -112,8 +120,12 @@ async function syncReports(user, rawReports) {
     // and duplicate detection sees earlier items in the same batch.
     const outcome = await processSingleItem(user, item);
     if (outcome._notifyPayload) {
-      void notificationService.notifyNewReportToVolunteers(outcome._notifyPayload);
+      const payload = outcome._notifyPayload;
       delete outcome._notifyPayload;
+      void notificationService.notifyNewReportToVolunteers(payload);
+      void findById(payload.id).then((fullReport) => {
+        if (fullReport) socketService.emitReportCreated(fullReport);
+      }).catch(() => {});
     }
     results.push(outcome);
   }

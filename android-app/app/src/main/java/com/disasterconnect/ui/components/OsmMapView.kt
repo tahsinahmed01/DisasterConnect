@@ -41,9 +41,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.disasterconnect.domain.model.Facility
 import com.disasterconnect.domain.model.FacilityType
+import com.disasterconnect.domain.model.Report
 import com.disasterconnect.ui.theme.EmergencyRed
 import com.disasterconnect.ui.theme.InfoBlue
 import com.disasterconnect.ui.theme.SafeGreen
+import com.disasterconnect.ui.theme.WarningAmber
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
@@ -249,6 +251,108 @@ fun FacilitiesMapView(
                     snippet = "${facility.type.label}${facility.distanceMeters?.let { " • ${formatDistance(it)}" } ?: ""}"
                     setOnMarkerClickListener { _, _ ->
                         currentOnFacilityClick(facility)
+                        true
+                    }
+                }
+                view.overlays.add(marker)
+            }
+
+            view.invalidate()
+        },
+        modifier = modifier.clip(MaterialTheme.shapes.medium)
+    )
+}
+
+@Composable
+fun ReportsMapView(
+    reports: List<Report>,
+    userLat: Double?,
+    userLng: Double?,
+    onReportClick: (Report) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val defaultLat = userLat ?: reports.firstOrNull()?.latitude ?: 24.8949
+    val defaultLng = userLng ?: reports.firstOrNull()?.longitude ?: 91.8687
+
+    if (LocalInspectionMode.current) {
+        MapPreviewPlaceholder(
+            title = "Responder Incidents Map",
+            subtitle = "${reports.size} reports • Center: %.4f, %.4f".format(defaultLat, defaultLng),
+            modifier = modifier
+        )
+        return
+    }
+
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val currentOnReportClick by rememberUpdatedState(onReportClick)
+
+    val mapView = remember(context) {
+        MapView(context).apply {
+            setTileSource(TileSourceFactory.MAPNIK)
+            setMultiTouchControls(true)
+            controller.setZoom(13.5)
+            controller.setCenter(GeoPoint(defaultLat, defaultLng))
+        }
+    }
+
+    val userDotIcon = remember(context) { createUserDotDrawable(context) }
+    val highIcon = remember(context) { createPinDrawable(context, EmergencyRed.toArgb()) }
+    val medIcon = remember(context) { createPinDrawable(context, WarningAmber.toArgb()) }
+    val lowIcon = remember(context) { createPinDrawable(context, InfoBlue.toArgb()) }
+    val resolvedIcon = remember(context) { createPinDrawable(context, SafeGreen.toArgb()) }
+
+    var hasCentered by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner, mapView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_DESTROY -> mapView.onDetach()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            mapView.onDetach()
+        }
+    }
+
+    AndroidView(
+        factory = { mapView },
+        update = { view ->
+            view.overlays.clear()
+
+            if (userLat != null && userLng != null) {
+                val userMarker = Marker(view).apply {
+                    position = GeoPoint(userLat, userLng)
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    icon = userDotIcon
+                    title = "You"
+                }
+                view.overlays.add(userMarker)
+                if (!hasCentered) {
+                    hasCentered = true
+                    view.controller.animateTo(GeoPoint(userLat, userLng))
+                }
+            }
+
+            reports.forEach { report ->
+                val marker = Marker(view).apply {
+                    position = GeoPoint(report.latitude, report.longitude)
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                    icon = when {
+                        report.status == com.disasterconnect.domain.model.ReportStatus.RESOLVED -> resolvedIcon
+                        report.priorityScore >= 60 -> highIcon
+                        report.priorityScore >= 35 -> medIcon
+                        else -> lowIcon
+                    }
+                    title = "${report.category.label} (P${report.priorityScore})"
+                    snippet = "${report.status.label} • ${report.description.take(60)}"
+                    setOnMarkerClickListener { _, _ ->
+                        currentOnReportClick(report)
                         true
                     }
                 }
