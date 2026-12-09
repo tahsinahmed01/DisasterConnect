@@ -189,7 +189,7 @@ fun NearbyFacilitiesContent(
                             label = { Text("All") }
                         )
                     }
-                    items(FacilityType.entries) { type ->
+                    items(FacilityType.entries, key = { it.apiValue }) { type ->
                         FilterChip(
                             selected = uiState.selectedFilter == type,
                             onClick = { onSelectFilter(type) },

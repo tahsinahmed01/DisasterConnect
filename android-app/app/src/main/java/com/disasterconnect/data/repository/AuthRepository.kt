@@ -14,6 +14,7 @@ import com.disasterconnect.data.remote.dto.UpdateMeRequestDto
 import com.disasterconnect.data.remote.toDomain
 import com.disasterconnect.data.remote.toEntity
 import com.disasterconnect.data.security.TokenStore
+import com.disasterconnect.domain.AuthGateway
 import com.disasterconnect.domain.model.User
 import com.disasterconnect.domain.model.UserRole
 import java.io.IOException
@@ -32,11 +33,11 @@ class AuthRepository @Inject constructor(
     private val errorParser: ApiErrorParser,
     private val fcmTokenManager: FcmTokenManager,
     private val realtimeSocketClient: RealtimeSocketClient
-) {
+) : AuthGateway {
     fun observeCurrentUser(): Flow<User?> =
         userDao.observeCurrentUser().map { it?.toDomain() }
 
-    suspend fun login(email: String, password: String): Result<User> = runCatching {
+    override suspend fun login(email: String, password: String): Result<User> = runCatching {
         val tokens = authApi.login(
             LoginRequestDto(
                 email = email.trim(),

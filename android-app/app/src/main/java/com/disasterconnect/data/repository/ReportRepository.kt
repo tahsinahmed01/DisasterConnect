@@ -1,7 +1,7 @@
 package com.disasterconnect.data.repository
 
-import com.disasterconnect.BuildConfig
 import com.disasterconnect.core.network.NetworkMonitor
+import com.disasterconnect.core.network.ServerConfig
 import com.disasterconnect.data.local.dao.ReportDao
 import com.disasterconnect.data.local.entity.ReportEntity
 import com.disasterconnect.data.local.entity.ReportImageEntity
@@ -20,6 +20,7 @@ import com.disasterconnect.data.remote.toEntity
 import com.disasterconnect.data.remote.toReportDto
 import com.disasterconnect.data.security.TokenStore
 import com.disasterconnect.data.sync.SyncScheduler
+import com.disasterconnect.domain.AdminStatsDataSource
 import com.disasterconnect.domain.model.AdminStats
 import com.disasterconnect.domain.model.Report
 import com.disasterconnect.domain.model.ReportCategory
@@ -65,7 +66,7 @@ class ReportRepository @Inject constructor(
     private val errorParser: ApiErrorParser,
     private val networkMonitor: NetworkMonitor,
     private val syncScheduler: SyncScheduler
-) {
+) : AdminStatsDataSource {
     private val syncMutex = Mutex()
 
     fun observeMyReports(): Flow<List<Report>> = flow {
@@ -641,7 +642,7 @@ class ReportRepository @Inject constructor(
         throw IllegalStateException(errorParser.parse(throwable).message, throwable)
     }
 
-    suspend fun fetchAdminStats(): Result<AdminStats> = runCatching {
+    override suspend fun fetchAdminStats(): Result<AdminStats> = runCatching {
         api.getAdminStats().toDomain()
     }.recoverCatching { throwable ->
         throw IllegalStateException(errorParser.parse(throwable).message, throwable)
@@ -675,7 +676,7 @@ class ReportRepository @Inject constructor(
             if (file.isAbsolute && file.exists()) {
                 return pathOrUrl
             }
-            val base = BuildConfig.API_BASE_URL.trimEnd('/')
+            val base = ServerConfig.currentBaseUrl().trimEnd('/')
             val normalizedPath = if (pathOrUrl.startsWith('/')) pathOrUrl else "/$pathOrUrl"
             return "$base$normalizedPath"
         }

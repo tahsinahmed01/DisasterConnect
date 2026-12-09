@@ -3,8 +3,8 @@ package com.disasterconnect.core.realtime
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
-import com.disasterconnect.BuildConfig
 import com.disasterconnect.core.network.NetworkMonitor
+import com.disasterconnect.core.network.ServerConfig
 import com.disasterconnect.data.remote.dto.ReportDto
 import com.disasterconnect.data.repository.ReportRepository
 import com.disasterconnect.data.security.TokenStore
@@ -27,6 +27,7 @@ class RealtimeSocketClient @Inject constructor(
     private val tokenStore: TokenStore,
     private val networkMonitor: NetworkMonitor,
     private val reportRepository: ReportRepository,
+    private val serverConfig: ServerConfig,
     private val json: Json
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -69,6 +70,16 @@ class RealtimeSocketClient @Inject constructor(
                     }
                 }
         }
+
+        scope.launch {
+            serverConfig.activeBaseUrl
+                .drop(1)
+                .collect {
+                    if (isInForeground && networkMonitor.isCurrentlyOnline()) {
+                        reconnect()
+                    }
+                }
+        }
     }
 
     fun connectIfAuthenticated() {
@@ -104,7 +115,7 @@ class RealtimeSocketClient @Inject constructor(
             .setReconnectionDelayMax(30_000)
             .build()
 
-        val baseUrl = BuildConfig.API_BASE_URL.trimEnd('/')
+        val baseUrl = serverConfig.getBaseUrl().trimEnd('/')
         val created = runCatching { IO.socket(baseUrl, options) }.getOrNull() ?: return
 
         created.on(Socket.EVENT_CONNECT) {

@@ -1,8 +1,8 @@
 {
   "info": {
-    "name": "DisasterConnect - Phase 1 & 2",
+    "name": "DisasterConnect - Complete API (Phases 1-4)",
     "_postman_id": "8f0e3c52-6a1d-4f4e-9b7e-2d5c1f0a9e01",
-    "description": "Phase 1 & 2 endpoints (auth, users, reports, facilities, announcements, status workflow, duplicate detection v1, admin). Run `npm run migrate` and `npm run seed` first. Run the folders in order: login requests store tokens in collection variables used by later requests. For the image upload request, pick a local JPEG/PNG/WebP file in the Body tab.",
+    "description": "Complete Phase 1-4 endpoints (auth, users, FCM device tokens, reports, batch offline sync, facilities, announcements, responder feed & accept, status workflow, duplicate detection, admin analytics & Swagger docs). Run `npm run migrate` and `npm run seed` first.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -821,6 +821,89 @@
           },
           "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
             "pm.test('204 announcement deleted', () => { pm.response.to.have.status(204); });"
+          ] } }]
+        },
+        {
+          "name": "GET /admin/stats",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{adminToken}}", "type": "string" }] },
+            "url": "{{baseUrl}}/admin/stats"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 analytics payload', () => {",
+            "  pm.response.to.have.status(200);",
+            "  const s = pm.response.json();",
+            "  pm.expect(s).to.have.property('reports_per_day');",
+            "  pm.expect(s.reports_per_day.length).to.eql(14);",
+            "  pm.expect(s).to.have.property('top_affected_areas');",
+            "});"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "Phase 3 & 4 (Sync, Push, Responder, Docs)",
+      "item": [
+        {
+          "name": "POST /sync/reports (idempotent batch)",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/sync/reports",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reports\": [\n    {\n      \"client_uuid\": \"{{$guid}}\",\n      \"category\": \"flood\",\n      \"description\": \"Offline queued flood report near Upashahar point\",\n      \"latitude\": 24.8920,\n      \"longitude\": 91.8780\n    }\n  ]\n}"
+            }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 batch sync results', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().results.length).to.eql(1); });"
+          ] } }]
+        },
+        {
+          "name": "POST /users/me/device-token",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{citizenToken}}", "type": "string" }] },
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/users/me/device-token",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fcm_token\": \"postman-sample-fcm-token-{{$timestamp}}\",\n  \"platform\": \"android\",\n  \"device_id\": \"postman-device-1\"\n}"
+            }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('201 or 200 device token registered', () => { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });"
+          ] } }]
+        },
+        {
+          "name": "GET /reports (Responder feed)",
+          "request": {
+            "method": "GET",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{volunteerToken}}", "type": "string" }] },
+            "url": "{{baseUrl}}/reports?page=1&limit=20&near=24.8949,91.8687,15"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 responder feed sorted by priority', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().data).to.be.an('array'); });"
+          ] } }]
+        },
+        {
+          "name": "POST /reports/:id/accept (Atomic accept)",
+          "request": {
+            "method": "POST",
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{volunteerToken}}", "type": "string" }] },
+            "url": "{{baseUrl}}/reports/{{reportId}}/accept"
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 accepted or 409 already claimed', () => { pm.expect(pm.response.code).to.be.oneOf([200, 409]); });"
+          ] } }]
+        },
+        {
+          "name": "GET /docs.json (OpenAPI Spec)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/docs.json", "auth": { "type": "noauth" } },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test('200 openapi spec json', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().openapi).to.eql('3.0.3'); });"
           ] } }]
         }
       ]

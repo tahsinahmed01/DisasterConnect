@@ -161,7 +161,7 @@ fun ResponderHomeContent(
                             label = { Text("All Categories") }
                         )
                     }
-                    items(ReportCategory.entries) { category ->
+                    items(ReportCategory.entries, key = { it.apiValue }) { category ->
                         FilterChip(
                             selected = uiState.selectedCategory == category,
                             onClick = { onSelectCategory(category) },
@@ -185,7 +185,7 @@ fun ResponderHomeContent(
                         ReportStatus.IN_PROGRESS,
                         ReportStatus.RESOLVED
                     )
-                    items(responderStatuses) { status ->
+                    items(responderStatuses, key = { it.apiValue }) { status ->
                         FilterChip(
                             selected = uiState.selectedStatus == status,
                             onClick = { onSelectStatus(status) },

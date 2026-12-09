@@ -167,7 +167,7 @@ fun AdminReportsContent(
                                 label = { Text("All Types") }
                             )
                         }
-                        items(ReportCategory.entries) { category ->
+                        items(ReportCategory.entries, key = { it.apiValue }) { category ->
                             FilterChip(
                                 selected = uiState.selectedCategory == category,
                                 onClick = {
@@ -188,7 +188,7 @@ fun AdminReportsContent(
                                 label = { Text("All Status") }
                             )
                         }
-                        items(ReportStatus.entries) { status ->
+                        items(ReportStatus.entries, key = { it.apiValue }) { status ->
                             FilterChip(
                                 selected = uiState.selectedStatus == status,
                                 onClick = {

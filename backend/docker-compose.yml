@@ -27,6 +27,7 @@ services:
       - "${API_HOST_PORT:-3000}:3000"
     volumes:
       - uploads:/app/uploads
+      - ../api/openapi.yaml:/app/openapi.yaml:ro
     depends_on:
       db:
         condition: service_healthy

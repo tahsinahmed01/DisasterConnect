@@ -1,6 +1,10 @@
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const helmet = require('helmet');
 const cors = require('cors');
+const yaml = require('js-yaml');
+const swaggerUi = require('swagger-ui-express');
 const env = require('./config/env');
 const db = require('./db/pool');
 const requestLogger = require('./middleware/requestLogger.middleware');
@@ -36,6 +40,27 @@ app.get('/health', async (req, res) => {
     res.status(503).json({ error: { code: 'SERVICE_UNAVAILABLE', message: 'Database is unavailable' } });
   }
 });
+
+const openApiSpecPath = [
+  path.resolve(__dirname, '../../api/openapi.yaml'),
+  path.resolve(__dirname, '../openapi.yaml'),
+].find((candidate) => fs.existsSync(candidate));
+
+if (openApiSpecPath) {
+  const openApiSpec = yaml.load(fs.readFileSync(openApiSpecPath, 'utf8'));
+  app.get('/docs.json', (req, res) => {
+    res.json(openApiSpec);
+  });
+  app.use(
+    '/docs',
+    (req, res, next) => {
+      res.removeHeader('Content-Security-Policy');
+      next();
+    },
+    swaggerUi.serve,
+    swaggerUi.setup(openApiSpec, { customSiteTitle: 'DisasterConnect API Docs' }),
+  );
+}
 
 // Uploaded images: server-generated names only, no directory listing, no dotfiles,
 // nosniff and a locked-down CSP so a file can never execute as a page.

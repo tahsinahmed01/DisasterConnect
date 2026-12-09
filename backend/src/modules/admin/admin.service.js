@@ -87,7 +87,17 @@ async function updateReportPriority(adminUser, reportId, { priority_score: prior
 }
 
 async function getStats() {
-  const [summaryRes, statusRes, categoryRes, usersRes, facilitiesRes, announcementsRes] = await Promise.all([
+  const [
+    summaryRes,
+    statusRes,
+    categoryRes,
+    dailyRes,
+    timingRes,
+    areasRes,
+    usersRes,
+    facilitiesRes,
+    announcementsRes,
+  ] = await Promise.all([
     db.query(
       `SELECT COUNT(*)::int AS total_reports,
               COUNT(*) FILTER (WHERE is_flagged = TRUE)::int AS flagged_reports
@@ -96,8 +106,52 @@ async function getStats() {
     db.query('SELECT status, COUNT(*)::int AS count FROM reports GROUP BY status'),
     db.query('SELECT category, COUNT(*)::int AS count FROM reports GROUP BY category'),
     db.query(
+      `WITH days AS (
+         SELECT generate_series(
+           (NOW() AT TIME ZONE 'UTC')::date - INTERVAL '13 days',
+           (NOW() AT TIME ZONE 'UTC')::date,
+           INTERVAL '1 day'
+         )::date AS day
+       )
+       SELECT to_char(d.day, 'YYYY-MM-DD') AS date,
+              COUNT(r.id)::int AS count
+       FROM days d
+       LEFT JOIN reports r
+         ON (r.created_at AT TIME ZONE 'UTC')::date = d.day
+       GROUP BY d.day
+       ORDER BY d.day ASC`,
+    ),
+    db.query(
+      `WITH transitions AS (
+         SELECT
+           r.id AS report_id,
+           COALESCE(MIN(h.created_at) FILTER (WHERE h.new_status = 'submitted'), r.created_at) AS submitted_at,
+           MIN(h.created_at) FILTER (WHERE h.new_status = 'assigned') AS assigned_at,
+           MIN(h.created_at) FILTER (WHERE h.new_status = 'resolved') AS resolved_at
+         FROM reports r
+         LEFT JOIN report_status_history h ON h.report_id = r.id
+         GROUP BY r.id, r.created_at
+       )
+       SELECT
+         ROUND(AVG(EXTRACT(EPOCH FROM (assigned_at - submitted_at)) / 60.0)
+           FILTER (WHERE assigned_at IS NOT NULL AND assigned_at >= submitted_at)::numeric, 2)::float8 AS avg_response_minutes,
+         ROUND(AVG(EXTRACT(EPOCH FROM (resolved_at - assigned_at)) / 60.0)
+           FILTER (WHERE assigned_at IS NOT NULL AND resolved_at IS NOT NULL AND resolved_at >= assigned_at)::numeric, 2)::float8 AS avg_resolution_minutes
+       FROM transitions`,
+    ),
+    db.query(
+      `SELECT ROUND(ST_Y(location::geometry)::numeric, 2)::float8 AS lat,
+              ROUND(ST_X(location::geometry)::numeric, 2)::float8 AS lng,
+              COUNT(*)::int AS count
+       FROM reports
+       GROUP BY 1, 2
+       ORDER BY count DESC, lat ASC, lng ASC
+       LIMIT 5`,
+    ),
+    db.query(
       `SELECT COUNT(*)::int AS total_users,
-              COUNT(*) FILTER (WHERE role = 'volunteer' AND is_approved = FALSE)::int AS pending_volunteers
+              COUNT(*) FILTER (WHERE role = 'volunteer' AND is_approved = FALSE)::int AS pending_volunteers,
+              COUNT(*) FILTER (WHERE role = 'volunteer' AND is_approved = TRUE)::int AS active_approved_volunteers
        FROM users`,
     ),
     db.query('SELECT COUNT(*)::int AS active_facilities FROM facilities WHERE is_active = TRUE'),
@@ -110,13 +164,20 @@ async function getStats() {
   const reportsByCategory = {};
   for (const row of categoryRes.rows) reportsByCategory[row.category] = row.count;
 
+  const timingRow = timingRes.rows[0] || {};
+
   return {
     total_reports: summaryRes.rows[0].total_reports,
     flagged_reports: summaryRes.rows[0].flagged_reports,
     pending_volunteers: usersRes.rows[0].pending_volunteers,
+    active_approved_volunteers: usersRes.rows[0].active_approved_volunteers,
     total_users: usersRes.rows[0].total_users,
     active_facilities: facilitiesRes.rows[0].active_facilities,
     published_announcements: announcementsRes.rows[0].published_announcements,
+    avg_response_minutes: timingRow.avg_response_minutes ?? null,
+    avg_resolution_minutes: timingRow.avg_resolution_minutes ?? null,
+    reports_per_day: dailyRes.rows,
+    top_affected_areas: areasRes.rows,
     reports_by_status: reportsByStatus,
     reports_by_category: reportsByCategory,
   };

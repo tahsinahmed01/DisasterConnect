@@ -148,13 +148,29 @@ data class Announcement(
     val createdAt: String
 )
 
+data class DailyReportCount(
+    val date: String,
+    val count: Int
+)
+
+data class AffectedArea(
+    val lat: Double,
+    val lng: Double,
+    val count: Int
+)
+
 data class AdminStats(
     val totalReports: Int,
     val flaggedReports: Int,
     val pendingVolunteers: Int,
+    val activeApprovedVolunteers: Int = 0,
     val totalUsers: Int,
     val activeFacilities: Int,
     val publishedAnnouncements: Int,
+    val avgResponseMinutes: Double? = null,
+    val avgResolutionMinutes: Double? = null,
+    val reportsPerDay: List<DailyReportCount> = emptyList(),
+    val topAffectedAreas: List<AffectedArea> = emptyList(),
     val reportsByStatus: Map<String, Int>,
     val reportsByCategory: Map<String, Int>
 )

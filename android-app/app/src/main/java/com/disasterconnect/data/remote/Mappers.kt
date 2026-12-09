@@ -14,7 +14,9 @@ import com.disasterconnect.data.remote.dto.ReportImageDto
 import com.disasterconnect.data.remote.dto.StatusHistoryEntryDto
 import com.disasterconnect.data.remote.dto.UserDto
 import com.disasterconnect.domain.model.AdminStats
+import com.disasterconnect.domain.model.AffectedArea
 import com.disasterconnect.domain.model.AnnouncementSeverity
+import com.disasterconnect.domain.model.DailyReportCount
 import com.disasterconnect.domain.model.FacilityType
 import com.disasterconnect.domain.model.ReportCategory
 import com.disasterconnect.domain.model.ReportStatus
@@ -127,9 +129,14 @@ fun AdminStatsDto.toDomain(): AdminStats = AdminStats(
     totalReports = totalReports,
     flaggedReports = flaggedReports,
     pendingVolunteers = pendingVolunteers,
+    activeApprovedVolunteers = activeApprovedVolunteers,
     totalUsers = totalUsers,
     activeFacilities = activeFacilities,
     publishedAnnouncements = publishedAnnouncements,
+    avgResponseMinutes = avgResponseMinutes,
+    avgResolutionMinutes = avgResolutionMinutes,
+    reportsPerDay = reportsPerDay.map { DailyReportCount(date = it.date, count = it.count) },
+    topAffectedAreas = topAffectedAreas.map { AffectedArea(lat = it.lat, lng = it.lng, count = it.count) },
     reportsByStatus = reportsByStatus,
     reportsByCategory = reportsByCategory
 )

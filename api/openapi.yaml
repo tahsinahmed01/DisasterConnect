@@ -46,6 +46,30 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
+  /docs:
+    get:
+      tags: [Health]
+      summary: Interactive Swagger UI documentation rendered from api/openapi.yaml
+      security: []
+      responses:
+        '200':
+          description: Swagger UI HTML page
+          content:
+            text/html:
+              schema: { type: string }
+
+  /docs.json:
+    get:
+      tags: [Health]
+      summary: OpenAPI 3.0 specification served as JSON
+      security: []
+      responses:
+        '200':
+          description: OpenAPI document
+          content:
+            application/json:
+              schema: { type: object }
+
   /auth/register:
     post:
       tags: [Auth]
@@ -194,7 +218,6 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
-  /reports:
   /reports:
     get:
       tags: [Reports]
@@ -420,61 +443,6 @@ paths:
           description: |
             Validation error: `VALIDATION_ERROR`, `NO_FILES`, `TOO_MANY_FILES`
             (more than 5 in the request or report total would exceed 5) or `UNEXPECTED_FIELD`.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-
-  /reports/{id}/accept:
-    post:
-      tags: [Reports]
-      summary: Atomically accept an open report as the signed-in responder
-      description: |
-        Runs an atomic `UPDATE ... WHERE status IN ('submitted', 'under_review')` inside a
-        transaction with `assignments` and `report_status_history`. Returns HTTP 409 Conflict
-        if another responder accepted the report first.
-      parameters:
-        - $ref: '#/components/parameters/ReportId'
-      responses:
-        '200':
-          description: Report assigned to the responder
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ReportDetail' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409':
-          description: Already assigned or not open (`REPORT_ALREADY_ASSIGNED`)
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-
-  /reports/{id}/status:
-    patch:
-      tags: [Reports]
-      summary: Transition a report status through the response workflow
-      description: |
-        Requires an admin or an approved volunteer assigned to the report.
-        Standard workflow: `submitted -> under_review -> assigned -> in_progress -> resolved`.
-        Admins may also transition non-terminal reports to `rejected` or `flagged`.
-      parameters:
-        - $ref: '#/components/parameters/ReportId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/UpdateReportStatusRequest' }
-      responses:
-        '200':
-          description: Updated report detail
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ReportDetail' }
-        '400':
-          description: Validation or transition error (`VALIDATION_ERROR` or `INVALID_STATUS_TRANSITION`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1359,18 +1327,41 @@ components:
         - total_reports
         - flagged_reports
         - pending_volunteers
+        - active_approved_volunteers
         - total_users
         - active_facilities
         - published_announcements
+        - reports_per_day
+        - top_affected_areas
         - reports_by_status
         - reports_by_category
       properties:
         total_reports: { type: integer }
         flagged_reports: { type: integer }
         pending_volunteers: { type: integer }
+        active_approved_volunteers: { type: integer }
         total_users: { type: integer }
         active_facilities: { type: integer }
         published_announcements: { type: integer }
+        avg_response_minutes: { type: number, nullable: true }
+        avg_resolution_minutes: { type: number, nullable: true }
+        reports_per_day:
+          type: array
+          items:
+            type: object
+            required: [date, count]
+            properties:
+              date: { type: string, format: date }
+              count: { type: integer }
+        top_affected_areas:
+          type: array
+          items:
+            type: object
+            required: [lat, lng, count]
+            properties:
+              lat: { type: number }
+              lng: { type: number }
+              count: { type: integer }
         reports_by_status:
           type: object
           additionalProperties: { type: integer }

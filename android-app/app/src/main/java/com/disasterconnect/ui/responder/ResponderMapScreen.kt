@@ -115,7 +115,7 @@ fun ResponderMapContent(
                         label = { Text("All") }
                     )
                 }
-                items(ReportCategory.entries) { category ->
+                items(ReportCategory.entries, key = { it.apiValue }) { category ->
                     FilterChip(
                         selected = uiState.selectedCategory == category,
                         onClick = { onSelectCategory(category) },

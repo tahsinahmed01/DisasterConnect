@@ -2,7 +2,7 @@ package com.disasterconnect.ui.admin
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.disasterconnect.data.repository.ReportRepository
+import com.disasterconnect.domain.AdminStatsDataSource
 import com.disasterconnect.domain.model.AdminStats
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -19,7 +19,7 @@ data class AdminStatsUiState(
 
 @HiltViewModel
 class AdminStatsViewModel @Inject constructor(
-    private val reportRepository: ReportRepository
+    private val reportRepository: AdminStatsDataSource
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AdminStatsUiState(isLoading = true))

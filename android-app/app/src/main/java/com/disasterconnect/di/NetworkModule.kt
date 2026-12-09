@@ -2,6 +2,7 @@ package com.disasterconnect.di
 
 import com.disasterconnect.BuildConfig
 import com.disasterconnect.data.remote.AuthInterceptor
+import com.disasterconnect.data.remote.DynamicBaseUrlInterceptor
 import com.disasterconnect.data.remote.TokenAuthenticator
 import com.disasterconnect.data.remote.api.AuthApi
 import com.disasterconnect.data.remote.api.DisasterConnectApi
@@ -54,11 +55,13 @@ object NetworkModule {
     @Singleton
     @AuthOkHttp
     fun provideAuthOkHttpClient(
+        dynamicBaseUrlInterceptor: DynamicBaseUrlInterceptor,
         loggingInterceptor: HttpLoggingInterceptor
     ): OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
+        .addInterceptor(dynamicBaseUrlInterceptor)
         .addInterceptor(loggingInterceptor)
         .build()
 
@@ -78,6 +81,7 @@ object NetworkModule {
     @Singleton
     @ApiOkHttp
     fun provideApiOkHttpClient(
+        dynamicBaseUrlInterceptor: DynamicBaseUrlInterceptor,
         authInterceptor: AuthInterceptor,
         tokenAuthenticator: TokenAuthenticator,
         loggingInterceptor: HttpLoggingInterceptor
@@ -85,6 +89,7 @@ object NetworkModule {
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
+        .addInterceptor(dynamicBaseUrlInterceptor)
         .addInterceptor(authInterceptor)
         .authenticator(tokenAuthenticator)
         .addInterceptor(loggingInterceptor)

@@ -1,10 +1,10 @@
 package com.disasterconnect.ui.auth
 
-import android.util.Patterns
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.disasterconnect.data.repository.AuthRepository
+import com.disasterconnect.domain.AuthGateway
+import com.disasterconnect.domain.ServerEndpointConfig
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -20,19 +20,26 @@ data class LoginUiState(
     val email: String = "",
     val password: String = "",
     val isLoading: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val activeServerUrl: String = "",
+    val customServerUrl: String? = null,
+    val isEmulator: Boolean = false
 )
 
 @HiltViewModel
 class LoginViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
-    private val authRepository: AuthRepository
+    private val authRepository: AuthGateway,
+    private val serverConfig: ServerEndpointConfig
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
         LoginUiState(
             email = savedStateHandle[KEY_EMAIL] ?: "",
-            password = savedStateHandle[KEY_PASSWORD] ?: ""
+            password = savedStateHandle[KEY_PASSWORD] ?: "",
+            activeServerUrl = serverConfig.getBaseUrl(),
+            customServerUrl = serverConfig.getCustomBaseUrl(),
+            isEmulator = serverConfig.isEmulator
         )
     )
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
@@ -53,7 +60,7 @@ class LoginViewModel @Inject constructor(
     fun submitLogin() {
         val state = _uiState.value
         val trimmedEmail = state.email.trim()
-        if (trimmedEmail.isEmpty() || !Patterns.EMAIL_ADDRESS.matcher(trimmedEmail).matches()) {
+        if (trimmedEmail.isEmpty() || !EMAIL_REGEX.matches(trimmedEmail)) {
             _uiState.update { it.copy(errorMessage = "Please enter a valid email address.") }
             return
         }
@@ -80,8 +87,39 @@ class LoginViewModel @Inject constructor(
         }
     }
 
+    fun saveCustomServerUrl(rawUrl: String): String? {
+        val result = serverConfig.setCustomBaseUrl(rawUrl)
+        return result.fold(
+            onSuccess = { normalized ->
+                _uiState.update {
+                    it.copy(
+                        activeServerUrl = normalized,
+                        customServerUrl = normalized,
+                        errorMessage = null
+                    )
+                }
+                null
+            },
+            onFailure = { error ->
+                error.message ?: "Invalid server URL."
+            }
+        )
+    }
+
+    fun resetServerUrlToAuto() {
+        serverConfig.clearCustomBaseUrl()
+        _uiState.update {
+            it.copy(
+                activeServerUrl = serverConfig.getBaseUrl(),
+                customServerUrl = null,
+                errorMessage = null
+            )
+        }
+    }
+
     private companion object {
         const val KEY_EMAIL = "login_email"
         const val KEY_PASSWORD = "login_password"
+        val EMAIL_REGEX = Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
     }
 }
