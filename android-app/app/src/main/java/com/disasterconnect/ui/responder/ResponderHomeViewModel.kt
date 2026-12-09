@@ -3,6 +3,7 @@ package com.disasterconnect.ui.responder
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.disasterconnect.core.location.LocationProvider
+import com.disasterconnect.core.offline.NearbySosManager
 import com.disasterconnect.core.realtime.RealtimeSocketClient
 import com.disasterconnect.data.repository.AuthRepository
 import com.disasterconnect.data.repository.ReportRepository
@@ -28,6 +29,9 @@ data class ResponderHomeUiState(
     val userLng: Double? = null,
     val isRefreshing: Boolean = false,
     val isSocketConnected: Boolean = false,
+    val isRadarActive: Boolean = false,
+    val radarStatus: String? = null,
+    val receivedSosCount: Int = 0,
     val errorMessage: String? = null
 )
 
@@ -36,7 +40,8 @@ class ResponderHomeViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val reportRepository: ReportRepository,
     private val locationProvider: LocationProvider,
-    realtimeSocketClient: RealtimeSocketClient
+    realtimeSocketClient: RealtimeSocketClient,
+    private val nearbySosManager: NearbySosManager
 ) : ViewModel() {
 
     private val selectedCategory = MutableStateFlow<ReportCategory?>(null)
@@ -46,26 +51,39 @@ class ResponderHomeViewModel @Inject constructor(
     private val errorMessage = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<ResponderHomeUiState> = combine(
-        authRepository.observeCurrentUser(),
-        reportRepository.observeResponderFeed(),
-        selectedCategory,
-        selectedStatus,
-        userCoords,
-        isRefreshing,
-        realtimeSocketClient.isConnected,
-        errorMessage
-    ) { values ->
+        combine(
+            authRepository.observeCurrentUser(),
+            reportRepository.observeResponderFeed(),
+            selectedCategory,
+            selectedStatus,
+            userCoords
+        ) { user, allReports, category, status, coords ->
+            arrayOf(user, allReports, category, status, coords)
+        },
+        combine(
+            isRefreshing,
+            realtimeSocketClient.isConnected,
+            nearbySosManager.isRadarActive,
+            nearbySosManager.radarStatus,
+            nearbySosManager.receivedSosCount,
+            errorMessage
+        ) { values -> values }
+    ) { left, right ->
         @Suppress("UNCHECKED_CAST")
-        val user = values[0] as User?
+        val user = left[0] as User?
         @Suppress("UNCHECKED_CAST")
-        val allReports = values[1] as List<Report>
-        val category = values[2] as ReportCategory?
-        val status = values[3] as ReportStatus?
+        val allReports = left[1] as List<Report>
+        val category = left[2] as ReportCategory?
+        val status = left[3] as ReportStatus?
         @Suppress("UNCHECKED_CAST")
-        val coords = values[4] as Pair<Double?, Double?>
-        val refreshing = values[5] as Boolean
-        val socketConnected = values[6] as Boolean
-        val error = values[7] as String?
+        val coords = left[4] as Pair<Double?, Double?>
+
+        val refreshing = right[0] as Boolean
+        val socketConnected = right[1] as Boolean
+        val radarActive = right[2] as Boolean
+        val radarStatusText = right[3] as String?
+        val receivedSos = right[4] as Int
+        val error = right[5] as String?
 
         val filtered = allReports.filter { report ->
             (category == null || report.category == category) &&
@@ -81,6 +99,9 @@ class ResponderHomeViewModel @Inject constructor(
             userLng = coords.second,
             isRefreshing = refreshing,
             isSocketConnected = socketConnected,
+            isRadarActive = radarActive,
+            radarStatus = radarStatusText,
+            receivedSosCount = receivedSos,
             errorMessage = error
         )
     }.stateIn(
@@ -122,6 +143,18 @@ class ResponderHomeViewModel @Inject constructor(
             }
             isRefreshing.value = false
         }
+    }
+
+    fun toggleNearbyRadar() {
+        if (nearbySosManager.isRadarActive.value) {
+            nearbySosManager.stopVolunteerRadar()
+        } else {
+            nearbySosManager.startVolunteerRadar()
+        }
+    }
+
+    fun reportError(message: String) {
+        errorMessage.value = message
     }
 
     fun checkApprovalStatus(onApproved: () -> Unit) {

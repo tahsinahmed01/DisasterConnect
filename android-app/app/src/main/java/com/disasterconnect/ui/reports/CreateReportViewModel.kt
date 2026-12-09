@@ -6,6 +6,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.disasterconnect.core.location.LocationProvider
 import com.disasterconnect.core.media.ImageCompressor
+import com.disasterconnect.core.network.ServerConfig
+import com.disasterconnect.core.offline.NearbySosManager
+import com.disasterconnect.core.offline.OfflineSosPayload
+import com.disasterconnect.data.repository.LocalMediaAttachment
 import com.disasterconnect.data.repository.ReportRepository
 import com.disasterconnect.domain.model.ReportCategory
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -22,7 +26,18 @@ import kotlinx.coroutines.launch
 
 data class AttachedImageUi(
     val filePath: String,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val mediaType: String = "image"
+)
+
+data class OfflineDispatchPrompt(
+    val localId: Long,
+    val clientUuid: String,
+    val category: ReportCategory,
+    val description: String,
+    val latitude: Double,
+    val longitude: Double,
+    val createdAt: String
 )
 
 data class CreateReportUiState(
@@ -39,7 +54,9 @@ data class CreateReportUiState(
     val isSubmitting: Boolean = false,
     val uploadProgressText: String? = null,
     val feedbackMessage: String? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val offlineDispatchPrompt: OfflineDispatchPrompt? = null,
+    val emergencySmsNumber: String = ServerConfig.DEFAULT_EMERGENCY_SMS_NUMBER
 ) {
     val selectedLat: Double
         get() = latitudeText.trim().toDoubleOrNull()?.coerceIn(-90.0, 90.0) ?: DEFAULT_LAT_VALUE
@@ -60,10 +77,15 @@ class CreateReportViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val reportRepository: ReportRepository,
     private val locationProvider: LocationProvider,
-    private val imageCompressor: ImageCompressor
+    private val imageCompressor: ImageCompressor,
+    private val nearbySosManager: NearbySosManager,
+    private val serverConfig: ServerConfig
 ) : ViewModel() {
 
     private var hasAutoFetchedGps = false
+
+    val isNearbyBroadcasting: StateFlow<Boolean> = nearbySosManager.isBroadcasting
+    val nearbyBroadcastStatus: StateFlow<String?> = nearbySosManager.broadcastStatus
 
     private val _uiState = MutableStateFlow(
         CreateReportUiState(
@@ -73,7 +95,8 @@ class CreateReportViewModel @Inject constructor(
             description = savedStateHandle[KEY_DESCRIPTION] ?: "",
             latitudeText = savedStateHandle[KEY_LAT] ?: CreateReportUiState.DEFAULT_LAT,
             longitudeText = savedStateHandle[KEY_LNG] ?: CreateReportUiState.DEFAULT_LNG,
-            attachedImages = restoreSavedImages(savedStateHandle.get<ArrayList<String>>(KEY_IMAGES))
+            attachedImages = restoreSavedImages(savedStateHandle.get<ArrayList<String>>(KEY_IMAGES)),
+            emergencySmsNumber = serverConfig.getEmergencySmsNumber()
         )
     )
     val uiState: StateFlow<CreateReportUiState> = _uiState.asStateFlow()
@@ -184,15 +207,16 @@ class CreateReportViewModel @Inject constructor(
             var lastError: String? = null
 
             for (uri in toProcess) {
-                imageCompressor.compressToMaxOneMb(uri)
-                    .onSuccess { compressed ->
+                imageCompressor.processMedia(uri)
+                    .onSuccess { processed ->
                         added += AttachedImageUi(
-                            filePath = compressed.filePath,
-                            sizeBytes = compressed.sizeBytes
+                            filePath = processed.filePath,
+                            sizeBytes = processed.sizeBytes,
+                            mediaType = processed.mediaType
                         )
                     }
                     .onFailure { err ->
-                        lastError = err.message ?: "Failed to process selected image."
+                        lastError = err.message ?: "Failed to process selected media."
                     }
             }
 
@@ -255,7 +279,9 @@ class CreateReportViewModel @Inject constructor(
                 description = trimmedDesc,
                 latitude = lat,
                 longitude = lng,
-                localImagePaths = state.attachedImages.map { it.filePath },
+                localMedia = state.attachedImages.map {
+                    LocalMediaAttachment(filePath = it.filePath, mediaType = it.mediaType)
+                },
                 onProgress = { progress ->
                     _uiState.update { it.copy(uploadProgressText = progress) }
                 }
@@ -265,9 +291,22 @@ class CreateReportViewModel @Inject constructor(
                 val feedback = when {
                     !outcome.syncedReport -> "Report saved offline and queued for sync."
                     outcome.totalImages > 0 && outcome.uploadedImages == outcome.totalImages ->
-                        "Report and ${outcome.uploadedImages} photo(s) uploaded."
+                        "Report and ${outcome.uploadedImages} media file(s) uploaded."
                     outcome.warningMessage != null -> outcome.warningMessage
                     else -> "Report submitted successfully."
+                }
+                val offlinePrompt = if (!outcome.syncedReport) {
+                    OfflineDispatchPrompt(
+                        localId = outcome.localId,
+                        clientUuid = outcome.clientUuid,
+                        category = state.category,
+                        description = trimmedDesc,
+                        latitude = lat,
+                        longitude = lng,
+                        createdAt = outcome.createdAt
+                    )
+                } else {
+                    null
                 }
                 _uiState.update {
                     it.copy(
@@ -275,10 +314,14 @@ class CreateReportViewModel @Inject constructor(
                         description = "",
                         attachedImages = emptyList(),
                         uploadProgressText = null,
-                        feedbackMessage = feedback
+                        feedbackMessage = feedback,
+                        offlineDispatchPrompt = offlinePrompt,
+                        emergencySmsNumber = serverConfig.getEmergencySmsNumber()
                     )
                 }
-                _reportSaved.tryEmit(outcome.localId)
+                if (offlinePrompt == null) {
+                    _reportSaved.tryEmit(outcome.localId)
+                }
             }.onFailure { error ->
                 _uiState.update {
                     it.copy(
@@ -291,10 +334,40 @@ class CreateReportViewModel @Inject constructor(
         }
     }
 
+    fun startNearbyBroadcastForPrompt() {
+        val prompt = _uiState.value.offlineDispatchPrompt ?: return
+        nearbySosManager.startSosBroadcast(
+            OfflineSosPayload(
+                clientUuid = prompt.clientUuid,
+                category = prompt.category.apiValue,
+                description = prompt.description,
+                latitude = prompt.latitude,
+                longitude = prompt.longitude,
+                createdAt = prompt.createdAt
+            )
+        )
+    }
+
+    fun stopNearbyBroadcast() {
+        nearbySosManager.stopSosBroadcast()
+    }
+
+    fun continueToOfflineReportDetail() {
+        val prompt = _uiState.value.offlineDispatchPrompt ?: return
+        _uiState.update { it.copy(offlineDispatchPrompt = null) }
+        _reportSaved.tryEmit(prompt.localId)
+    }
+
     private fun restoreSavedImages(paths: List<String>?): List<AttachedImageUi> =
         paths.orEmpty().mapNotNull { path ->
             val file = File(path)
-            if (file.exists()) AttachedImageUi(filePath = path, sizeBytes = file.length()) else null
+            if (file.exists()) {
+                val ext = file.extension.lowercase()
+                val type = if (ext == "mp4" || ext == "mov" || ext == "webm") "video" else "image"
+                AttachedImageUi(filePath = path, sizeBytes = file.length(), mediaType = type)
+            } else {
+                null
+            }
         }
 
     private companion object {

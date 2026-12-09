@@ -2,6 +2,8 @@ package com.disasterconnect.ui.facilities
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
+import com.disasterconnect.core.location.NavigationIntentHelper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -98,16 +100,18 @@ fun NearbyFacilitiesScreen(
         onRefresh = viewModel::refresh,
         onCallFacility = { phone ->
             val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))
-            context.startActivity(dialIntent)
+            runCatching { context.startActivity(dialIntent) }
+                .onFailure {
+                    Toast.makeText(context, "Unable to open phone dialer.", Toast.LENGTH_SHORT).show()
+                }
         },
         onDirections = { facility ->
-            val geoUri = Uri.parse(
-                "geo:${facility.latitude},${facility.longitude}?q=${facility.latitude},${facility.longitude}(${Uri.encode(facility.name)})"
+            NavigationIntentHelper.openDirections(
+                context = context,
+                latitude = facility.latitude,
+                longitude = facility.longitude,
+                label = facility.name
             )
-            val mapIntent = Intent(Intent.ACTION_VIEW, geoUri)
-            if (mapIntent.resolveActivity(context.packageManager) != null) {
-                context.startActivity(mapIntent)
-            }
         },
         onNavigateBack = onNavigateBack
     )
@@ -275,7 +279,8 @@ fun NearbyFacilitiesContent(
                             items(uiState.facilities, key = { it.id }) { facility ->
                                 FacilityCard(
                                     facility = facility,
-                                    onClick = { onSelectFacility(facility) }
+                                    onClick = { onSelectFacility(facility) },
+                                    onDirections = { onDirections(facility) }
                                 )
                             }
                         }
@@ -418,7 +423,8 @@ private fun LegendDot(color: Color, label: String) {
 @Composable
 private fun FacilityCard(
     facility: Facility,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onDirections: () -> Unit = {}
 ) {
     ElevatedCard(
         onClick = onClick,
@@ -457,20 +463,41 @@ private fun FacilityCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                facility.capacity?.let {
-                    Text(
-                        text = "Capacity: $it",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    facility.capacity?.let {
+                        Text(
+                            text = "Capacity: $it",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    facility.phone?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                facility.phone?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                TextButton(
+                    onClick = onDirections,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Directions,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
                     )
+                    Spacer(modifier = Modifier.size(4.dp))
+                    Text("Directions", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

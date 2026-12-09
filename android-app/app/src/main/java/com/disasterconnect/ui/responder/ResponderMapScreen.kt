@@ -1,5 +1,8 @@
 package com.disasterconnect.ui.responder
 
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,8 +15,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Directions
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.WifiTethering
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -22,6 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -32,15 +38,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.disasterconnect.core.location.NavigationIntentHelper
+import com.disasterconnect.core.offline.NearbySosManager
 import com.disasterconnect.domain.model.Report
 import com.disasterconnect.domain.model.ReportCategory
 import com.disasterconnect.domain.model.ReportStatus
 import com.disasterconnect.domain.model.SyncState
+import com.disasterconnect.ui.components.OfflineP2pBadge
 import com.disasterconnect.ui.components.PriorityBadge
 import com.disasterconnect.ui.components.ReportStatusBadge
 import com.disasterconnect.ui.components.ReportsMapView
@@ -53,12 +64,39 @@ fun ResponderMapScreen(
     onOpenReportDetail: (Long) -> Unit,
     viewModel: ResponderHomeViewModel = hiltViewModel()
 ) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val nearbyPermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        if (perms.values.all { it }) {
+            viewModel.toggleNearbyRadar()
+        } else {
+            viewModel.reportError("Nearby / Bluetooth permissions are required to run Offline SOS Radar.")
+        }
+    }
 
     ResponderMapContent(
         uiState = uiState,
         onSelectCategory = viewModel::selectCategory,
         onRefresh = viewModel::refresh,
+        onToggleRadar = {
+            if (uiState.isRadarActive) {
+                viewModel.toggleNearbyRadar()
+            } else {
+                val required = NearbySosManager.requiredPermissions()
+                val granted = required.all { perm ->
+                    ContextCompat.checkSelfPermission(context, perm) ==
+                        PackageManager.PERMISSION_GRANTED
+                }
+                if (granted) {
+                    viewModel.toggleNearbyRadar()
+                } else {
+                    nearbyPermissionsLauncher.launch(required.toTypedArray())
+                }
+            }
+        },
         onOpenReportDetail = onOpenReportDetail,
         onNavigateBack = onNavigateBack
     )
@@ -71,7 +109,8 @@ fun ResponderMapContent(
     onSelectCategory: (ReportCategory?) -> Unit,
     onRefresh: () -> Unit,
     onOpenReportDetail: (Long) -> Unit,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onToggleRadar: () -> Unit = {}
 ) {
     var selectedReport by remember { mutableStateOf<Report?>(null) }
 
@@ -88,6 +127,17 @@ fun ResponderMapContent(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onToggleRadar) {
+                        Icon(
+                            imageVector = Icons.Outlined.WifiTethering,
+                            contentDescription = "Offline SOS Radar",
+                            tint = if (uiState.isRadarActive) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
                     IconButton(onClick = onRefresh, enabled = !uiState.isRefreshing) {
                         Icon(imageVector = Icons.Outlined.Refresh, contentDescription = "Refresh")
                     }
@@ -161,6 +211,9 @@ fun ResponderMapContent(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ReportStatusBadge(status = currentSelected.status)
+                    if (currentSelected.origin == "OFFLINE_P2P") {
+                        OfflineP2pBadge()
+                    }
                     if (currentSelected.isFlagged && currentSelected.status != ReportStatus.FLAGGED) {
                         ReportStatusBadge(status = ReportStatus.FLAGGED)
                     }
@@ -193,15 +246,40 @@ fun ResponderMapContent(
 
                 Spacer(modifier = Modifier.size(4.dp))
 
-                Button(
-                    onClick = {
-                        val localId = currentSelected.localId
-                        selectedReport = null
-                        onOpenReportDetail(localId)
-                    },
-                    modifier = Modifier.fillMaxWidth()
+                val context = LocalContext.current
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("View & Respond")
+                    OutlinedButton(
+                        onClick = {
+                            NavigationIntentHelper.openDirections(
+                                context = context,
+                                latitude = currentSelected.latitude,
+                                longitude = currentSelected.longitude,
+                                label = "${currentSelected.category.label} Incident"
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Directions,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text("Directions")
+                    }
+                    Button(
+                        onClick = {
+                            val localId = currentSelected.localId
+                            selectedReport = null
+                            onOpenReportDetail(localId)
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("View & Respond")
+                    }
                 }
             }
         }

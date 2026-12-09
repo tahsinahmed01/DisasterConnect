@@ -62,7 +62,8 @@ fun ReportDto.toEntity(existingLocalId: Long = 0): ReportEntity = ReportEntity(
     updatedAt = updatedAt,
     assignedVolunteerId = assignedVolunteerId,
     isFlagged = isFlagged,
-    lastError = null
+    lastError = null,
+    origin = "REMOTE"
 )
 
 fun ReportImageDto.toEntity(reportLocalId: Long): ReportImageEntity = ReportImageEntity(
@@ -70,6 +71,7 @@ fun ReportImageDto.toEntity(reportLocalId: Long): ReportImageEntity = ReportImag
     reportLocalId = reportLocalId,
     localUri = null,
     remoteUrl = url,
+    mediaType = mediaType,
     createdAt = createdAt
 )
 

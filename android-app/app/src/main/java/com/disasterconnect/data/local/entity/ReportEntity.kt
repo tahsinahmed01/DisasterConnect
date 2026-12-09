@@ -46,7 +46,9 @@ data class ReportEntity(
     @ColumnInfo(name = "is_flagged")
     val isFlagged: Boolean = false,
     @ColumnInfo(name = "last_error")
-    val lastError: String? = null
+    val lastError: String? = null,
+    @ColumnInfo(name = "origin", defaultValue = "'LOCAL'")
+    val origin: String = "LOCAL"
 ) {
     fun toDomain(): Report = Report(
         localId = localId,
@@ -65,6 +67,7 @@ data class ReportEntity(
         updatedAt = updatedAt,
         assignedVolunteerId = assignedVolunteerId,
         isFlagged = isFlagged,
-        lastError = lastError
+        lastError = lastError,
+        origin = origin
     )
 }

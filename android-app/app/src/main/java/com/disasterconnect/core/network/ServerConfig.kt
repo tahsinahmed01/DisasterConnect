@@ -63,14 +63,31 @@ class ServerConfig @Inject constructor(
         activeBaseUrlSnapshot = fallback
     }
 
+    override fun getEmergencySmsNumber(): String =
+        prefs.getString(KEY_EMERGENCY_SMS_NUMBER, null)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: DEFAULT_EMERGENCY_SMS_NUMBER
+
+    override fun setEmergencySmsNumber(phoneNumber: String) {
+        val cleaned = phoneNumber.trim()
+        if (cleaned.isEmpty()) {
+            prefs.edit().remove(KEY_EMERGENCY_SMS_NUMBER).apply()
+        } else {
+            prefs.edit().putString(KEY_EMERGENCY_SMS_NUMBER, cleaned).apply()
+        }
+    }
+
     private fun computeBaseUrl(): String = getCustomBaseUrl() ?: getDefaultBaseUrl()
 
     companion object {
         private const val PREFS_NAME = "server_config_prefs"
         private const val KEY_CUSTOM_BASE_URL = "custom_base_url"
+        private const val KEY_EMERGENCY_SMS_NUMBER = "emergency_sms_number"
 
         const val EMULATOR_BASE_URL = "http://10.0.2.2:3000/"
         const val USB_PHONE_BASE_URL = "http://127.0.0.1:3000/"
+        const val DEFAULT_EMERGENCY_SMS_NUMBER = "+8801700000001"
 
         @Volatile
         private var activeBaseUrlSnapshot: String = BuildConfig.API_BASE_URL

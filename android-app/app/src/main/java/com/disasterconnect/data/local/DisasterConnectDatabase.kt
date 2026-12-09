@@ -21,7 +21,7 @@ import com.disasterconnect.data.local.entity.UserEntity
         FacilityEntity::class,
         AnnouncementEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 @TypeConverters(Converters::class)

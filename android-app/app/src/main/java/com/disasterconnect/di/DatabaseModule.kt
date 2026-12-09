@@ -57,6 +57,17 @@ object DatabaseModule {
         }
     }
 
+    private val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE report_images ADD COLUMN media_type TEXT NOT NULL DEFAULT 'image'"
+            )
+            db.execSQL(
+                "ALTER TABLE reports ADD COLUMN origin TEXT NOT NULL DEFAULT 'LOCAL'"
+            )
+        }
+    }
+
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): DisasterConnectDatabase =
@@ -65,7 +76,7 @@ object DatabaseModule {
             DisasterConnectDatabase::class.java,
             "disasterconnect.db"
         )
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
 
     @Provides

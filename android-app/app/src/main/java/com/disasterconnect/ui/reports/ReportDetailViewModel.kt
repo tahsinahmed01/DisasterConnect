@@ -3,6 +3,9 @@ package com.disasterconnect.ui.reports
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.disasterconnect.core.network.ServerConfig
+import com.disasterconnect.core.offline.NearbySosManager
+import com.disasterconnect.core.offline.OfflineSosPayload
 import com.disasterconnect.data.repository.AuthRepository
 import com.disasterconnect.data.repository.ReportRepository
 import com.disasterconnect.domain.model.Report
@@ -27,6 +30,9 @@ data class ReportDetailUiState(
     val isSyncingNow: Boolean = false,
     val isLoadingHistory: Boolean = false,
     val isUpdatingAction: Boolean = false,
+    val isNearbyBroadcasting: Boolean = false,
+    val nearbyBroadcastStatus: String? = null,
+    val emergencySmsNumber: String = ServerConfig.DEFAULT_EMERGENCY_SMS_NUMBER,
     val actionMessage: String? = null,
     val errorMessage: String? = null
 )
@@ -35,7 +41,9 @@ data class ReportDetailUiState(
 class ReportDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val reportRepository: ReportRepository,
-    authRepository: AuthRepository
+    authRepository: AuthRepository,
+    private val nearbySosManager: NearbySosManager,
+    private val serverConfig: ServerConfig
 ) : ViewModel() {
 
     private val localId: Long = savedStateHandle.get<Long>("localId") ?: -1L
@@ -48,27 +56,38 @@ class ReportDetailViewModel @Inject constructor(
     private var fetchedServerId: String? = null
 
     val uiState: StateFlow<ReportDetailUiState> = combine(
-        reportRepository.observeReportByLocalId(localId),
-        authRepository.observeCurrentUser(),
-        reportRepository.observeReportImages(localId),
-        statusHistory,
-        isSyncingNow,
-        isLoadingHistory,
-        isUpdatingAction,
-        actionMessage,
-        errorMessage
-    ) { values ->
-        val report = values[0] as Report?
-        val user = values[1] as User?
+        combine(
+            reportRepository.observeReportByLocalId(localId),
+            authRepository.observeCurrentUser(),
+            reportRepository.observeReportImages(localId),
+            statusHistory,
+            isSyncingNow
+        ) { report, user, images, history, syncing ->
+            arrayOf(report, user, images, history, syncing)
+        },
+        combine(
+            isLoadingHistory,
+            isUpdatingAction,
+            nearbySosManager.isBroadcasting,
+            nearbySosManager.broadcastStatus,
+            actionMessage,
+            errorMessage
+        ) { values -> values }
+    ) { left, right ->
+        val report = left[0] as Report?
+        val user = left[1] as User?
         @Suppress("UNCHECKED_CAST")
-        val images = values[2] as List<ReportImage>
+        val images = left[2] as List<ReportImage>
         @Suppress("UNCHECKED_CAST")
-        val history = values[3] as List<StatusHistoryEntry>
-        val syncing = values[4] as Boolean
-        val loadingHistory = values[5] as Boolean
-        val updatingAction = values[6] as Boolean
-        val message = values[7] as String?
-        val error = values[8] as String?
+        val history = left[3] as List<StatusHistoryEntry>
+        val syncing = left[4] as Boolean
+
+        val loadingHistory = right[0] as Boolean
+        val updatingAction = right[1] as Boolean
+        val broadcasting = right[2] as Boolean
+        val broadcastStatus = right[3] as String?
+        val message = right[4] as String?
+        val error = right[5] as String?
 
         if (report?.serverId != null && report.serverId != fetchedServerId) {
             fetchedServerId = report.serverId
@@ -83,6 +102,9 @@ class ReportDetailViewModel @Inject constructor(
             isSyncingNow = syncing,
             isLoadingHistory = loadingHistory,
             isUpdatingAction = updatingAction,
+            isNearbyBroadcasting = broadcasting,
+            nearbyBroadcastStatus = broadcastStatus,
+            emergencySmsNumber = serverConfig.getEmergencySmsNumber(),
             actionMessage = message,
             errorMessage = error
         )
@@ -161,6 +183,24 @@ class ReportDetailViewModel @Inject constructor(
                     errorMessage.value = err.message ?: "Failed to update report status."
                 }
             isUpdatingAction.value = false
+        }
+    }
+
+    fun toggleNearbyBroadcast() {
+        val report = uiState.value.report ?: return
+        if (nearbySosManager.isBroadcasting.value) {
+            nearbySosManager.stopSosBroadcast()
+        } else {
+            nearbySosManager.startSosBroadcast(
+                OfflineSosPayload(
+                    clientUuid = report.clientUuid,
+                    category = report.category.apiValue,
+                    description = report.description,
+                    latitude = report.latitude,
+                    longitude = report.longitude,
+                    createdAt = report.createdAt
+                )
+            )
         }
     }
 

@@ -61,6 +61,10 @@ class LoginViewModelTest {
             custom = null
             cleared = true
         }
+
+        override fun getEmergencySmsNumber(): String = ServerConfig.DEFAULT_EMERGENCY_SMS_NUMBER
+
+        override fun setEmergencySmsNumber(phoneNumber: String) = Unit
     }
 
     @Test

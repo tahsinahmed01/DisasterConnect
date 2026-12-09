@@ -6,6 +6,7 @@ import com.disasterconnect.data.local.dao.ReportDao
 import com.disasterconnect.data.local.entity.ReportEntity
 import com.disasterconnect.data.local.entity.ReportImageEntity
 import com.disasterconnect.data.remote.ApiErrorParser
+import com.disasterconnect.data.remote.StreamingFileRequestBody
 import com.disasterconnect.data.remote.api.DisasterConnectApi
 import com.disasterconnect.data.remote.dto.CreateReportRequestDto
 import com.disasterconnect.data.remote.dto.FlagReportRequestDto
@@ -42,10 +43,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
-import okhttp3.RequestBody.Companion.asRequestBody
+
+data class LocalMediaAttachment(
+    val filePath: String,
+    val mediaType: String = "image"
+)
 
 data class ReportSubmissionResult(
     val localId: Long,
+    val clientUuid: String,
+    val createdAt: String,
     val syncedReport: Boolean,
     val uploadedImages: Int,
     val totalImages: Int,
@@ -99,7 +106,7 @@ class ReportRepository @Inject constructor(
         description: String,
         latitude: Double,
         longitude: Double,
-        localImagePaths: List<String> = emptyList(),
+        localMedia: List<LocalMediaAttachment> = emptyList(),
         onProgress: (String) -> Unit = {}
     ): Result<ReportSubmissionResult> = runCatching {
         val nowIso = Instant.now().toString()
@@ -118,22 +125,24 @@ class ReportRepository @Inject constructor(
             syncState = SyncState.PENDING,
             retryCount = 0,
             createdAt = nowIso,
-            updatedAt = nowIso
+            updatedAt = nowIso,
+            origin = "LOCAL"
         )
 
         onProgress("Saving report locally...")
         val localId = reportDao.insertReport(localEntity)
 
-        if (localImagePaths.isNotEmpty()) {
-            val pendingImages = localImagePaths.take(MAX_REPORT_IMAGES).map { path ->
+        if (localMedia.isNotEmpty()) {
+            val pendingMedia = localMedia.take(MAX_REPORT_IMAGES).map { media ->
                 ReportImageEntity(
                     reportLocalId = localId,
-                    localUri = path,
+                    localUri = media.filePath,
                     remoteUrl = null,
+                    mediaType = media.mediaType,
                     createdAt = nowIso
                 )
             }
-            reportDao.insertImages(pendingImages)
+            reportDao.insertImages(pendingMedia)
         }
 
         // Always enqueue WorkManager so offline or killed-app reports sync automatically.
@@ -147,16 +156,53 @@ class ReportRepository @Inject constructor(
         }
 
         val remainingPending = reportDao.getPendingImagesForReport(localId).size
-        val uploadedCount = (localImagePaths.take(MAX_REPORT_IMAGES).size - remainingPending).coerceAtLeast(0)
+        val uploadedCount = (localMedia.take(MAX_REPORT_IMAGES).size - remainingPending).coerceAtLeast(0)
         val latestReport = reportDao.getReportByLocalId(localId)
 
         ReportSubmissionResult(
             localId = localId,
+            clientUuid = clientUuid,
+            createdAt = nowIso,
             syncedReport = synced,
             uploadedImages = uploadedCount,
-            totalImages = localImagePaths.take(MAX_REPORT_IMAGES).size,
+            totalImages = localMedia.take(MAX_REPORT_IMAGES).size,
             warningMessage = latestReport?.lastError
         )
+    }
+
+    /**
+     * Ingests an offline P2P SOS broadcast from Nearby Connections into Room idempotently
+     * by clientUuid so volunteers carry the emergency dispatch to backend via SyncWorker.
+     */
+    suspend fun ingestOfflineP2pReport(
+        clientUuid: String,
+        category: ReportCategory,
+        description: String,
+        latitude: Double,
+        longitude: Double,
+        createdAt: String
+    ): Boolean {
+        val existing = reportDao.getReportByClientUuid(clientUuid)
+        if (existing != null) return false
+
+        val entity = ReportEntity(
+            clientUuid = clientUuid,
+            userId = tokenStore.getUserId(),
+            category = category,
+            description = description.trim(),
+            latitude = latitude,
+            longitude = longitude,
+            priorityScore = 60,
+            status = ReportStatus.SUBMITTED,
+            syncState = SyncState.PENDING,
+            retryCount = 0,
+            createdAt = createdAt,
+            updatedAt = createdAt,
+            origin = "OFFLINE_P2P"
+        )
+        reportDao.insertReport(entity)
+        syncScheduler.enqueueSync(replaceExisting = false)
+        return true
     }
 
     /**
@@ -448,28 +494,31 @@ class ReportRepository @Inject constructor(
             return true
         }
 
-        onProgress("Uploading ${filesWithMedia.size} photo(s)...")
+        onProgress("Uploading ${filesWithMedia.size} media file(s)...")
         return try {
             val parts = filesWithMedia.map { file ->
                 val mimeType = when (file.extension.lowercase()) {
                     "png" -> "image/png"
                     "webp" -> "image/webp"
+                    "mp4" -> "video/mp4"
+                    "mov" -> "video/quicktime"
+                    "webm" -> "video/webm"
                     else -> "image/jpeg"
                 }
                 MultipartBody.Part.createFormData(
                     name = "images",
                     filename = file.name,
-                    body = file.asRequestBody(mimeType.toMediaType())
+                    body = StreamingFileRequestBody(file, mimeType.toMediaType())
                 )
             }
             val uploaded = api.uploadReportImages(serverId, parts)
             reportDao.deletePendingImagesForReport(localId)
             reportDao.insertImages(uploaded.images.map { it.toEntity(localId) })
             reportDao.updateSyncState(localId, SyncState.SYNCED, null)
-            onProgress("Uploaded ${uploaded.images.size} photo(s).")
+            onProgress("Uploaded ${uploaded.images.size} media file(s).")
             true
         } catch (t: Throwable) {
-            val message = "Report saved, image upload pending: ${errorParser.parse(t).message}"
+            val message = "Report saved, media upload pending: ${errorParser.parse(t).message}"
             reportDao.updateSyncState(localId, SyncState.SYNCED, message)
             false
         }

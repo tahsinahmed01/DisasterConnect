@@ -13,9 +13,13 @@ function normalizeError(err) {
   if (err instanceof multer.MulterError) {
     switch (err.code) {
       case 'LIMIT_FILE_SIZE':
-        return new AppError(413, 'FILE_TOO_LARGE', 'Each image must be 5 MB or smaller');
+        return new AppError(
+          413,
+          'PAYLOAD_TOO_LARGE',
+          'File exceeds size limit (photos <= 10 MB, videos <= 100 MB)',
+        );
       case 'LIMIT_FILE_COUNT':
-        return new AppError(400, 'TOO_MANY_FILES', 'A maximum of 5 images can be uploaded per request');
+        return new AppError(400, 'TOO_MANY_FILES', 'A maximum of 5 media files can be uploaded per request');
       case 'LIMIT_UNEXPECTED_FILE':
         return new AppError(400, 'UNEXPECTED_FIELD', 'Images must be sent in the "images" form field');
       default:

@@ -1,6 +1,14 @@
 package com.disasterconnect.ui.reports
 
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.widget.MediaController
+import android.widget.VideoView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +33,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.Directions
+import androidx.compose.material.icons.outlined.PlayCircleOutline
+import androidx.compose.material.icons.outlined.Sms
+import androidx.compose.material.icons.outlined.WifiTethering
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -39,32 +52,44 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.disasterconnect.core.location.NavigationIntentHelper
+import com.disasterconnect.core.offline.NearbySosManager
+import com.disasterconnect.core.offline.OfflineSmsDispatcher
 import com.disasterconnect.data.repository.ReportRepository
 import com.disasterconnect.domain.model.Report
 import com.disasterconnect.domain.model.ReportCategory
+import com.disasterconnect.domain.model.ReportImage
 import com.disasterconnect.domain.model.ReportStatus
 import com.disasterconnect.domain.model.StatusHistoryEntry
 import com.disasterconnect.domain.model.SyncState
 import com.disasterconnect.domain.model.UserRole
 import com.disasterconnect.ui.components.ErrorBanner
+import com.disasterconnect.ui.components.OfflineP2pBadge
 import com.disasterconnect.ui.components.PriorityBadge
 import com.disasterconnect.ui.components.ReportStatusBadge
+import java.io.File
 import com.disasterconnect.ui.components.SyncStateBadge
 import com.disasterconnect.ui.components.formatTimestamp
 import com.disasterconnect.ui.components.reportStatusColors
@@ -75,13 +100,38 @@ fun ReportDetailScreen(
     onNavigateBack: () -> Unit,
     viewModel: ReportDetailViewModel = hiltViewModel()
 ) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val nearbyPermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        if (perms.values.all { it }) {
+            viewModel.toggleNearbyBroadcast()
+        }
+    }
 
     ReportDetailContent(
         uiState = uiState,
         onRetrySync = viewModel::retrySync,
         onAcceptReport = viewModel::acceptReport,
         onUpdateStatus = viewModel::updateStatus,
+        onToggleNearbyBroadcast = {
+            if (uiState.isNearbyBroadcasting) {
+                viewModel.toggleNearbyBroadcast()
+            } else {
+                val required = NearbySosManager.requiredPermissions()
+                val granted = required.all { perm ->
+                    ContextCompat.checkSelfPermission(context, perm) ==
+                        PackageManager.PERMISSION_GRANTED
+                }
+                if (granted) {
+                    viewModel.toggleNearbyBroadcast()
+                } else {
+                    nearbyPermissionsLauncher.launch(required.toTypedArray())
+                }
+            }
+        },
         onNavigateBack = onNavigateBack
     )
 }
@@ -93,9 +143,12 @@ fun ReportDetailContent(
     onRetrySync: () -> Unit,
     onAcceptReport: () -> Unit,
     onUpdateStatus: (ReportStatus, String?) -> Unit,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onToggleNearbyBroadcast: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     var statusNote by rememberSaveable(uiState.report?.localId) { mutableStateOf("") }
+    var playingVideoUrl by remember { mutableStateOf<String?>(null) }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -152,6 +205,9 @@ fun ReportDetailContent(
                 ReportStatusBadge(status = report.status)
                 if (report.isFlagged && report.status != ReportStatus.FLAGGED) {
                     ReportStatusBadge(status = ReportStatus.FLAGGED)
+                }
+                if (report.origin == "OFFLINE_P2P") {
+                    OfflineP2pBadge()
                 }
                 PriorityBadge(score = report.priorityScore)
             }
@@ -282,6 +338,72 @@ fun ReportDetailContent(
                 }
             }
 
+            if (report.syncState != SyncState.SYNCED) {
+                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Offline Emergency Dispatch",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Send an SMS alert or broadcast over Bluetooth/Wi-Fi P2P to nearby responders without internet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val smsBody = OfflineSmsDispatcher.buildSosSmsBody(
+                                        category = report.category,
+                                        description = report.description,
+                                        clientUuid = report.clientUuid,
+                                        latitude = report.latitude,
+                                        longitude = report.longitude
+                                    )
+                                    OfflineSmsDispatcher.openSmsComposer(
+                                        context = context,
+                                        phoneNumber = uiState.emergencySmsNumber,
+                                        body = smsBody
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Sms,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.size(4.dp))
+                                Text("Send Offline SMS SOS")
+                            }
+                            Button(
+                                onClick = onToggleNearbyBroadcast,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.WifiTethering,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.size(4.dp))
+                                Text(if (uiState.isNearbyBroadcasting) "Stop SOS" else "Nearby P2P SOS")
+                            }
+                        }
+                        if (!uiState.nearbyBroadcastStatus.isNullOrBlank()) {
+                            Text(
+                                text = uiState.nearbyBroadcastStatus,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+
             OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -297,10 +419,35 @@ fun ReportDetailContent(
                         style = MaterialTheme.typography.bodyMedium
                     )
                     HorizontalDivider()
-                    Text(
-                        text = "Coordinates: %.5f, %.5f".format(report.latitude, report.longitude),
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Coordinates: %.5f, %.5f".format(report.latitude, report.longitude),
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                NavigationIntentHelper.openDirections(
+                                    context = context,
+                                    latitude = report.latitude,
+                                    longitude = report.longitude,
+                                    label = "${report.category.label} Emergency"
+                                )
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Directions,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text("Get Directions")
+                        }
+                    }
                     Text(
                         text = "Created: ${formatTimestamp(report.createdAt)}",
                         style = MaterialTheme.typography.bodySmall,
@@ -327,13 +474,13 @@ fun ReportDetailContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "Images (${uiState.images.size})",
+                        text = "Media Evidence (${uiState.images.size})",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     if (uiState.images.isEmpty()) {
                         Text(
-                            text = "No images attached to this report.",
+                            text = "No photos or videos attached to this report.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -344,14 +491,46 @@ fun ReportDetailContent(
                         ) {
                             items(uiState.images, key = { it.localId }) { img ->
                                 val model = ReportRepository.resolveImageUrl(img.remoteUrl ?: img.localUri)
-                                AsyncImage(
-                                    model = model,
-                                    contentDescription = "Report photo",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(96.dp)
-                                        .clip(MaterialTheme.shapes.medium)
-                                )
+                                val isVideo = img.mediaType == "video" ||
+                                    model?.lowercase()?.let {
+                                        it.endsWith(".mp4") || it.endsWith(".mov") || it.endsWith(".webm")
+                                    } == true
+                                if (isVideo && model != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(100.dp)
+                                            .clip(MaterialTheme.shapes.medium)
+                                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                                            .clickable { playingVideoUrl = model },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.PlayCircleOutline,
+                                                contentDescription = "Play video",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(36.dp)
+                                            )
+                                            Text(
+                                                text = "Play Video",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    AsyncImage(
+                                        model = model,
+                                        contentDescription = "Report photo",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(100.dp)
+                                            .clip(MaterialTheme.shapes.medium)
+                                    )
+                                }
                             }
                         }
                     }
@@ -395,6 +574,73 @@ fun ReportDetailContent(
             }
         }
     }
+
+    val activeVideo = playingVideoUrl
+    if (activeVideo != null) {
+        VideoPlayerDialog(
+            videoPathOrUrl = activeVideo,
+            onDismiss = { playingVideoUrl = null },
+            onOpenExternal = {
+                openVideoExternally(context, activeVideo)
+            }
+        )
+    }
+}
+
+@Composable
+private fun VideoPlayerDialog(
+    videoPathOrUrl: String,
+    onDismiss: () -> Unit,
+    onOpenExternal: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Video Evidence") },
+        text = {
+            AndroidView(
+                factory = { ctx ->
+                    VideoView(ctx).apply {
+                        val uri = if (videoPathOrUrl.startsWith("http://") || videoPathOrUrl.startsWith("https://")) {
+                            Uri.parse(videoPathOrUrl)
+                        } else {
+                            Uri.fromFile(File(videoPathOrUrl.removePrefix("file://")))
+                        }
+                        setMediaController(MediaController(ctx).also { it.setAnchorView(this) })
+                        setVideoURI(uri)
+                        requestFocus()
+                        start()
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(240.dp)
+            )
+        },
+        confirmButton = {
+            Button(onClick = onOpenExternal) {
+                Text("External Player")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
+            }
+        }
+    )
+}
+
+private fun openVideoExternally(context: android.content.Context, pathOrUrl: String) {
+    val uri = if (pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://")) {
+        Uri.parse(pathOrUrl)
+    } else {
+        val file = File(pathOrUrl.removePrefix("file://"))
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, "video/*")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    runCatching { context.startActivity(intent) }
 }
 
 @Composable

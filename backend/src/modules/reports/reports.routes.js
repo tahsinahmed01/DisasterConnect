@@ -4,7 +4,9 @@ const { authenticate } = require('../../middleware/auth.middleware');
 const { requireResponder } = require('../../middleware/role.middleware');
 const {
   uploadReportImages,
-  hasImageSignature,
+  validateMediaSizes,
+  hasMediaSignature,
+  getMediaType,
   removeFiles,
 } = require('../../middleware/upload.middleware');
 const AppError = require('../../utils/AppError');
@@ -71,17 +73,25 @@ router.post(
   async (req, res) => {
     const files = req.files || [];
     if (files.length === 0) {
-      throw AppError.badRequest('Attach at least one image in the "images" field', 'NO_FILES');
+      throw AppError.badRequest('Attach at least one photo or video in the "images" field', 'NO_FILES');
     }
     try {
-      if (!files.every((f) => hasImageSignature(f.path, f.mimetype))) {
-        throw new AppError(415, 'UNSUPPORTED_MEDIA_TYPE', 'File content is not a valid JPEG, PNG or WebP image');
+      validateMediaSizes(files);
+      if (!files.every((f) => hasMediaSignature(f.path, f.mimetype))) {
+        throw new AppError(
+          415,
+          'UNSUPPORTED_MEDIA_TYPE',
+          'File content does not match a valid image or video format',
+        );
       }
       const images = await reportsService.addImages(
         req.validated.params.id,
-        files.map((f) => f.filename),
+        files.map((f) => ({ filename: f.filename, mediaType: getMediaType(f.mimetype) })),
       );
-      res.status(201).json({ images });
+      res.status(201).json({
+        images,
+        media: images.map((img) => ({ url: img.url, media_type: img.media_type || 'image' })),
+      });
     } catch (err) {
       removeFiles(files);
       throw err;

@@ -1,5 +1,8 @@
 package com.disasterconnect.ui.responder
 
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +26,7 @@ import androidx.compose.material.icons.outlined.LocalHospital
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.WifiTethering
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -42,12 +46,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.disasterconnect.core.offline.NearbySosManager
 import com.disasterconnect.domain.model.Report
 import com.disasterconnect.domain.model.ReportCategory
 import com.disasterconnect.domain.model.ReportStatus
@@ -55,6 +62,7 @@ import com.disasterconnect.domain.model.SyncState
 import com.disasterconnect.domain.model.User
 import com.disasterconnect.domain.model.UserRole
 import com.disasterconnect.ui.components.ErrorBanner
+import com.disasterconnect.ui.components.OfflineP2pBadge
 import com.disasterconnect.ui.components.PriorityBadge
 import com.disasterconnect.ui.components.ReportStatusBadge
 import com.disasterconnect.ui.components.formatTimestamp
@@ -71,13 +79,40 @@ fun ResponderHomeScreen(
     onOpenProfile: () -> Unit,
     viewModel: ResponderHomeViewModel = hiltViewModel()
 ) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val nearbyPermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        if (permissions.values.all { it }) {
+            viewModel.toggleNearbyRadar()
+        } else {
+            viewModel.reportError("Nearby / Bluetooth permissions are required to run Offline SOS Radar.")
+        }
+    }
 
     ResponderHomeContent(
         uiState = uiState,
         onSelectCategory = viewModel::selectCategory,
         onSelectStatus = viewModel::selectStatus,
         onRefresh = viewModel::refresh,
+        onToggleRadar = {
+            if (uiState.isRadarActive) {
+                viewModel.toggleNearbyRadar()
+            } else {
+                val required = NearbySosManager.requiredPermissions()
+                val granted = required.all { perm ->
+                    ContextCompat.checkSelfPermission(context, perm) ==
+                        PackageManager.PERMISSION_GRANTED
+                }
+                if (granted) {
+                    viewModel.toggleNearbyRadar()
+                } else {
+                    nearbyPermissionsLauncher.launch(required.toTypedArray())
+                }
+            }
+        },
         onOpenMap = onOpenMap,
         onReportClick = onReportClick,
         onOpenFacilities = onOpenFacilities,
@@ -97,7 +132,8 @@ fun ResponderHomeContent(
     onReportClick: (Long) -> Unit,
     onOpenFacilities: () -> Unit,
     onOpenAnnouncements: () -> Unit,
-    onOpenProfile: () -> Unit
+    onOpenProfile: () -> Unit,
+    onToggleRadar: () -> Unit = {}
 ) {
     Scaffold(
         topBar = {
@@ -153,6 +189,41 @@ fun ResponderHomeContent(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Offline Nearby SOS Radar",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = uiState.radarStatus ?: if (uiState.isRadarActive) {
+                                    "Listening for citizen P2P SOS (${uiState.receivedSosCount} received)"
+                                } else {
+                                    "Scan nearby phones without internet (${uiState.receivedSosCount} saved)"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Button(onClick = onToggleRadar) {
+                            Icon(
+                                imageVector = Icons.Outlined.WifiTethering,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text(if (uiState.isRadarActive) "Stop" else "Scan")
+                        }
+                    }
+                }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
                         FilterChip(
@@ -288,6 +359,9 @@ private fun ResponderReportCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     ReportStatusBadge(status = report.status)
+                    if (report.origin == "OFFLINE_P2P") {
+                        OfflineP2pBadge()
+                    }
                     if (report.isFlagged && report.status != ReportStatus.FLAGGED) {
                         ReportStatusBadge(status = ReportStatus.FLAGGED)
                     }

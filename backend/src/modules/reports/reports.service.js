@@ -30,10 +30,27 @@ const REPORT_SELECT = `
          r.priority_score, r.status, r.is_flagged, r.assigned_volunteer_id,
          r.created_at, r.updated_at,
          COALESCE((
-           SELECT json_agg(json_build_object('id', i.id, 'url', '/uploads/' || i.file_path, 'created_at', i.created_at)
-                           ORDER BY i.created_at, i.id)
+           SELECT json_agg(
+             json_build_object(
+               'id', i.id,
+               'url', '/uploads/' || i.file_path,
+               'media_type', i.media_type,
+               'created_at', i.created_at
+             )
+             ORDER BY i.created_at, i.id
+           )
            FROM report_images i WHERE i.report_id = r.id
-         ), '[]'::json) AS images
+         ), '[]'::json) AS images,
+         COALESCE((
+           SELECT json_agg(
+             json_build_object(
+               'url', '/uploads/' || i.file_path,
+               'media_type', i.media_type
+             )
+             ORDER BY i.created_at, i.id
+           )
+           FROM report_images i WHERE i.report_id = r.id
+         ), '[]'::json) AS media
   FROM reports r`;
 
 async function findById(id) {
@@ -275,6 +292,10 @@ async function getReportDetail(user, id) {
   return {
     ...report,
     image_urls: (report.images || []).map((img) => img.url),
+    media: report.media || (report.images || []).map((img) => ({
+      url: img.url,
+      media_type: img.media_type || 'image',
+    })),
     status_history: rows,
   };
 }
@@ -378,22 +399,31 @@ async function assertCanUploadImages(user, id) {
   }
 }
 
-async function addImages(reportId, fileNames) {
+async function addImages(reportId, fileEntries) {
+  const normalized = fileEntries.map((entry) =>
+    typeof entry === 'string'
+      ? { filename: entry, mediaType: 'image' }
+      : { filename: entry.filename, mediaType: entry.mediaType === 'video' ? 'video' : 'image' },
+  );
+  const fileNames = normalized.map((e) => e.filename);
+  const mediaTypes = normalized.map((e) => e.mediaType);
+
   return db.withTransaction(async (client) => {
     // Lock the report row so concurrent uploads can't exceed the per-report limit.
     await client.query('SELECT id FROM reports WHERE id = $1 FOR UPDATE', [reportId]);
     const { rows } = await client.query('SELECT COUNT(*)::int AS n FROM report_images WHERE report_id = $1', [reportId]);
     if (rows[0].n + fileNames.length > MAX_FILES) {
       throw AppError.badRequest(
-        `A report can have at most ${MAX_FILES} images (currently ${rows[0].n})`,
+        `A report can have at most ${MAX_FILES} media files (currently ${rows[0].n})`,
         'TOO_MANY_FILES',
       );
     }
     const inserted = await client.query(
-      `INSERT INTO report_images (report_id, file_path)
-       SELECT $1, unnest($2::text[])
-       RETURNING id, '/uploads/' || file_path AS url, created_at`,
-      [reportId, fileNames],
+      `INSERT INTO report_images (report_id, file_path, media_type)
+       SELECT $1, u.file_path, u.media_type
+       FROM unnest($2::text[], $3::text[]) AS u(file_path, media_type)
+       RETURNING id, '/uploads/' || file_path AS url, media_type, created_at`,
+      [reportId, fileNames, mediaTypes],
     );
     return inserted.rows;
   });

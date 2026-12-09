@@ -17,4 +17,6 @@ interface ServerEndpointConfig {
     fun getCustomBaseUrl(): String?
     fun setCustomBaseUrl(rawUrl: String): Result<String>
     fun clearCustomBaseUrl()
+    fun getEmergencySmsNumber(): String
+    fun setEmergencySmsNumber(phoneNumber: String)
 }

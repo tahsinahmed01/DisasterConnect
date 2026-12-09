@@ -33,7 +33,12 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Sms
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.material.icons.outlined.WifiTethering
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -75,6 +80,8 @@ import coil3.compose.AsyncImage
 import com.disasterconnect.core.location.LocationPermissionState
 import com.disasterconnect.core.location.rememberLocationPermissionController
 import com.disasterconnect.core.media.ImageCompressor
+import com.disasterconnect.core.offline.NearbySosManager
+import com.disasterconnect.core.offline.OfflineSmsDispatcher
 import com.disasterconnect.data.repository.ReportRepository
 import com.disasterconnect.domain.model.ReportCategory
 import com.disasterconnect.ui.components.ErrorBanner
@@ -94,6 +101,8 @@ fun CreateReportScreen(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val isNearbyBroadcasting by viewModel.isNearbyBroadcasting.collectAsStateWithLifecycle()
+    val nearbyBroadcastStatus by viewModel.nearbyBroadcastStatus.collectAsStateWithLifecycle()
 
     val permissionController = rememberLocationPermissionController(
         onPermissionGranted = { viewModel.fetchCurrentLocation(overwriteCoordinates = true) }
@@ -112,6 +121,8 @@ fun CreateReportScreen(
     }
 
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingVideoUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraAction by remember { mutableStateOf("photo") }
 
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -123,15 +134,41 @@ fun CreateReportScreen(
         }
     }
 
+    val videoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CaptureVideo()
+    ) { success ->
+        val capturedUri = pendingVideoUri
+        pendingVideoUri = null
+        if (success && capturedUri != null) {
+            viewModel.onImagesSelected(listOf(capturedUri))
+        }
+    }
+
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            val (uri, _) = ImageCompressor.createCameraOutputUri(context)
-            pendingCameraUri = uri
-            cameraLauncher.launch(uri)
+            if (pendingCameraAction == "video") {
+                val (uri, _) = ImageCompressor.createVideoOutputUri(context)
+                pendingVideoUri = uri
+                videoLauncher.launch(uri)
+            } else {
+                val (uri, _) = ImageCompressor.createCameraOutputUri(context)
+                pendingCameraUri = uri
+                cameraLauncher.launch(uri)
+            }
         } else {
-            viewModel.reportError("Camera permission is needed to take emergency photos.")
+            viewModel.reportError("Camera permission is needed to capture emergency photos or videos.")
+        }
+    }
+
+    val nearbyPermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        if (permissions.values.all { it }) {
+            viewModel.startNearbyBroadcastForPrompt()
+        } else {
+            viewModel.reportError("Nearby / Bluetooth permissions are required to broadcast SOS locally.")
         }
     }
 
@@ -155,6 +192,7 @@ fun CreateReportScreen(
         onLatitudeChange = viewModel::onLatitudeChange,
         onLongitudeChange = viewModel::onLongitudeChange,
         onCaptureCamera = {
+            pendingCameraAction = "photo"
             val hasCamera = ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.CAMERA
@@ -167,15 +205,122 @@ fun CreateReportScreen(
                 cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
             }
         },
+        onCaptureVideo = {
+            pendingCameraAction = "video"
+            val hasCamera = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.CAMERA
+            ) == PackageManager.PERMISSION_GRANTED
+            if (hasCamera) {
+                val (uri, _) = ImageCompressor.createVideoOutputUri(context)
+                pendingVideoUri = uri
+                videoLauncher.launch(uri)
+            } else {
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            }
+        },
         onPickGallery = {
             galleryLauncher.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
             )
         },
         onRemoveImage = viewModel::removeImage,
         onSubmit = viewModel::submitReport,
         onNavigateBack = onNavigateBack
     )
+
+    val offlinePrompt = uiState.offlineDispatchPrompt
+    if (offlinePrompt != null) {
+        AlertDialog(
+            onDismissRequest = {
+                viewModel.stopNearbyBroadcast()
+                viewModel.continueToOfflineReportDetail()
+            },
+            title = { Text("Saved Offline — Emergency Dispatch") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "No internet connection detected. Your report is safely queued in local storage. You can alert responders right now without internet:",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Button(
+                        onClick = {
+                            val smsBody = OfflineSmsDispatcher.buildSosSmsBody(
+                                category = offlinePrompt.category,
+                                description = offlinePrompt.description,
+                                clientUuid = offlinePrompt.clientUuid,
+                                latitude = offlinePrompt.latitude,
+                                longitude = offlinePrompt.longitude
+                            )
+                            val opened = OfflineSmsDispatcher.openSmsComposer(
+                                context = context,
+                                phoneNumber = uiState.emergencySmsNumber,
+                                body = smsBody
+                            )
+                            if (!opened) {
+                                viewModel.reportError("No SMS app available on this device.")
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Sms,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text("Send Emergency SMS Now")
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            if (isNearbyBroadcasting) {
+                                viewModel.stopNearbyBroadcast()
+                            } else {
+                                val required = NearbySosManager.requiredPermissions()
+                                val allGranted = required.all { perm ->
+                                    ContextCompat.checkSelfPermission(context, perm) ==
+                                        PackageManager.PERMISSION_GRANTED
+                                }
+                                if (allGranted) {
+                                    viewModel.startNearbyBroadcastForPrompt()
+                                } else {
+                                    nearbyPermissionsLauncher.launch(required.toTypedArray())
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.WifiTethering,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(if (isNearbyBroadcasting) "Stop Nearby SOS" else "Broadcast Nearby SOS (P2P)")
+                    }
+
+                    if (!nearbyBroadcastStatus.isNullOrBlank()) {
+                        Text(
+                            text = nearbyBroadcastStatus.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.stopNearbyBroadcast()
+                        viewModel.continueToOfflineReportDetail()
+                    }
+                ) {
+                    Text("Open Report Details")
+                }
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -195,7 +340,8 @@ fun CreateReportContent(
     onPickGallery: () -> Unit,
     onRemoveImage: (String) -> Unit,
     onSubmit: () -> Unit,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onCaptureVideo: () -> Unit = {}
 ) {
     Scaffold(
         topBar = {
@@ -368,7 +514,7 @@ fun CreateReportContent(
                 }
             }
 
-            // Camera & Gallery Photo Evidence (compressed <= 1 MB)
+            // Photo & Video Evidence (photos <= 10 MB, videos <= 100 MB)
             OutlinedCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(14.dp),
@@ -379,14 +525,14 @@ fun CreateReportContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Photo Evidence (${uiState.attachedImages.size}/${ReportRepository.MAX_REPORT_IMAGES})",
+                                text = "Media Evidence (up to 5 files: Photos <= 10 MB, Videos <= 100 MB)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Auto-compressed to <= 1 MB before upload",
+                                text = "${uiState.attachedImages.size}/${ReportRepository.MAX_REPORT_IMAGES} attached",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -399,7 +545,7 @@ fun CreateReportContent(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = onCaptureCamera,
                             enabled = !uiState.isSubmitting &&
@@ -411,8 +557,22 @@ fun CreateReportContent(
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
-                            Spacer(modifier = Modifier.size(6.dp))
-                            Text("Camera")
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text("Photo")
+                        }
+                        OutlinedButton(
+                            onClick = onCaptureVideo,
+                            enabled = !uiState.isSubmitting &&
+                                uiState.attachedImages.size < ReportRepository.MAX_REPORT_IMAGES,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Videocam,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.size(4.dp))
+                            Text("Video")
                         }
                         OutlinedButton(
                             onClick = onPickGallery,
@@ -425,7 +585,7 @@ fun CreateReportContent(
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp)
                             )
-                            Spacer(modifier = Modifier.size(6.dp))
+                            Spacer(modifier = Modifier.size(4.dp))
                             Text("Gallery")
                         }
                     }
@@ -439,15 +599,44 @@ fun CreateReportContent(
                                 items = uiState.attachedImages,
                                 key = { it.filePath }
                             ) { img ->
-                                Box(modifier = Modifier.size(96.dp)) {
-                                    AsyncImage(
-                                        model = File(img.filePath),
-                                        contentDescription = "Selected evidence photo",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .clip(MaterialTheme.shapes.medium)
-                                    )
+                                val isVideo = img.mediaType == "video"
+                                val sizeLabel = if (img.sizeBytes >= 1_048_576L) {
+                                    "%.1f MB".format(img.sizeBytes / 1_048_576.0)
+                                } else {
+                                    "${(img.sizeBytes / 1024L).coerceAtLeast(1L)} KB"
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(100.dp)
+                                        .clip(MaterialTheme.shapes.medium)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                ) {
+                                    if (isVideo) {
+                                        Column(
+                                            modifier = Modifier.fillMaxSize(),
+                                            verticalArrangement = Arrangement.Center,
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.PlayCircleOutline,
+                                                contentDescription = "Selected video",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(36.dp)
+                                            )
+                                            Text(
+                                                text = "VIDEO",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    } else {
+                                        AsyncImage(
+                                            model = File(img.filePath),
+                                            contentDescription = "Selected evidence photo",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
                                     IconButton(
                                         onClick = { onRemoveImage(img.filePath) },
                                         modifier = Modifier
@@ -458,14 +647,13 @@ fun CreateReportContent(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.Close,
-                                            contentDescription = "Remove photo",
+                                            contentDescription = "Remove media",
                                             tint = Color.White,
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
-                                    val sizeKb = (img.sizeBytes / 1024L).coerceAtLeast(1L)
                                     Text(
-                                        text = "${sizeKb} KB",
+                                        text = sizeLabel,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color.White,
                                         modifier = Modifier

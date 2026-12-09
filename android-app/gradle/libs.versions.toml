@@ -20,6 +20,7 @@ datastore = "1.1.4"
 osmdroid = "6.1.20"
 coil = "3.1.0"
 playServicesLocation = "21.3.0"
+playServicesNearby = "19.3.0"
 exifinterface = "1.4.1"
 googleServices = "4.4.2"
 firebaseBom = "33.12.0"
@@ -73,6 +74,7 @@ osmdroid-android = { group = "org.osmdroid", name = "osmdroid-android", version.
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
+play-services-nearby = { group = "com.google.android.gms", name = "play-services-nearby", version.ref = "playServicesNearby" }
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
 firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging" }
 socket-io-client = { group = "io.socket", name = "socket.io-client", version.ref = "socketIoClient" }

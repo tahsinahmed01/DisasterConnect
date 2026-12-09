@@ -68,6 +68,7 @@ data class ReportImage(
     val reportLocalId: Long,
     val localUri: String?,
     val remoteUrl: String?,
+    val mediaType: String = "image",
     val createdAt: String
 )
 
@@ -88,7 +89,8 @@ data class Report(
     val updatedAt: String,
     val assignedVolunteerId: String?,
     val isFlagged: Boolean,
-    val lastError: String?
+    val lastError: String?,
+    val origin: String = "LOCAL"
 )
 
 data class StatusHistoryEntry(

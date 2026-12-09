@@ -17,6 +17,8 @@ data class CreateReportRequestDto(
 data class ReportImageDto(
     val id: String,
     val url: String,
+    @SerialName("media_type")
+    val mediaType: String = "image",
     @SerialName("created_at")
     val createdAt: String
 )

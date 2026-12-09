@@ -34,6 +34,8 @@ data class ReportImageEntity(
     val localUri: String? = null,
     @ColumnInfo(name = "remote_url")
     val remoteUrl: String? = null,
+    @ColumnInfo(name = "media_type", defaultValue = "'image'")
+    val mediaType: String = "image",
     @ColumnInfo(name = "created_at")
     val createdAt: String
 ) {
@@ -43,6 +45,7 @@ data class ReportImageEntity(
         reportLocalId = reportLocalId,
         localUri = localUri,
         remoteUrl = remoteUrl,
+        mediaType = mediaType,
         createdAt = createdAt
     )
 }

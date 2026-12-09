@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -18,59 +19,170 @@ import kotlinx.coroutines.withContext
 
 data class CompressedImage(
     val filePath: String,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val mediaType: String = "image"
 )
 
 @Singleton
 class ImageCompressor @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
-    suspend fun compressToMaxOneMb(uri: Uri): Result<CompressedImage> = withContext(Dispatchers.IO) {
+    suspend fun processMedia(uri: Uri): Result<CompressedImage> = withContext(Dispatchers.IO) {
         runCatching {
-            val outDir = File(context.filesDir, "report_images").apply { mkdirs() }
-            val tempInput = File.createTempFile("raw_", ".img", context.cacheDir)
-            try {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    tempInput.outputStream().use { output -> input.copyTo(output) }
-                } ?: throw IllegalStateException("Unable to read selected image")
-
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(tempInput.absolutePath, bounds)
-                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-                    throw IllegalStateException("Selected file is not a valid image")
-                }
-
-                val decodeOpts = BitmapFactory.Options().apply {
-                    inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, MAX_DIMENSION_PX)
-                }
-                val decoded = BitmapFactory.decodeFile(tempInput.absolutePath, decodeOpts)
-                    ?: throw IllegalStateException("Unable to decode image")
-
-                var working = applyExifOrientation(decoded, tempInput.absolutePath)
-                if (working !== decoded) {
-                    decoded.recycle()
-                }
-                working = scaleDownIfNeeded(working, MAX_DIMENSION_PX)
-
-                val encodedBytes = encodeUnderLimit(working, MAX_BYTES)
-                working.recycle()
-
-                val targetFile = File(outDir, "img_${UUID.randomUUID()}.jpg")
-                targetFile.writeBytes(encodedBytes)
-
-                CompressedImage(
-                    filePath = targetFile.absolutePath,
-                    sizeBytes = encodedBytes.size.toLong()
-                )
-            } finally {
-                tempInput.delete()
+            val mimeType = context.contentResolver.getType(uri)?.lowercase()
+            if (isVideoMimeOrPath(mimeType, uri)) {
+                processVideo(uri, mimeType)
+            } else {
+                processPhoto(uri, mimeType)
             }
         }
     }
 
+    suspend fun compressToMaxOneMb(uri: Uri): Result<CompressedImage> = processMedia(uri)
+
+    private fun isVideoMimeOrPath(mimeType: String?, uri: Uri): Boolean {
+        if (mimeType?.startsWith("video/") == true) return true
+        val path = uri.lastPathSegment?.lowercase().orEmpty()
+        return path.endsWith(".mp4") || path.endsWith(".mov") || path.endsWith(".webm")
+    }
+
+    private fun processVideo(uri: Uri, mimeType: String?): CompressedImage {
+        val declaredSize = queryUriSizeBytes(uri)
+        if (declaredSize != null && declaredSize > MAX_VIDEO_BYTES) {
+            throw IllegalStateException("Video exceeds 100 MB limit.")
+        }
+
+        val ext = when {
+            mimeType == "video/quicktime" || uri.lastPathSegment?.lowercase()?.endsWith(".mov") == true -> "mov"
+            mimeType == "video/webm" || uri.lastPathSegment?.lowercase()?.endsWith(".webm") == true -> "webm"
+            else -> "mp4"
+        }
+
+        val outDir = File(context.filesDir, "report_media").apply { mkdirs() }
+        val targetFile = File(outDir, "vid_${UUID.randomUUID()}.$ext")
+        var totalBytes = 0L
+
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                targetFile.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        totalBytes += read
+                        if (totalBytes > MAX_VIDEO_BYTES) {
+                            throw IllegalStateException("Video exceeds 100 MB limit.")
+                        }
+                        output.write(buffer, 0, read)
+                    }
+                }
+            } ?: throw IllegalStateException("Unable to read selected video.")
+        } catch (t: Throwable) {
+            targetFile.delete()
+            throw t
+        }
+
+        if (totalBytes <= 0L) {
+            targetFile.delete()
+            throw IllegalStateException("Selected video file is empty.")
+        }
+
+        return CompressedImage(
+            filePath = targetFile.absolutePath,
+            sizeBytes = totalBytes,
+            mediaType = "video"
+        )
+    }
+
+    private fun processPhoto(uri: Uri, mimeType: String?): CompressedImage {
+        val outDir = File(context.filesDir, "report_images").apply { mkdirs() }
+        val tempInput = File.createTempFile("raw_", ".img", context.cacheDir)
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                tempInput.outputStream().use { output -> input.copyTo(output) }
+            } ?: throw IllegalStateException("Unable to read selected image")
+
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(tempInput.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                throw IllegalStateException("Selected file is not a valid image")
+            }
+
+            // Preserve original file when already <= 10 MB, supported format, and no rotation needed.
+            val orientation = runCatching {
+                ExifInterface(tempInput.absolutePath).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+            val supportedDirectExt = when (mimeType) {
+                "image/png" -> "png"
+                "image/webp" -> "webp"
+                "image/jpeg", "image/jpg" -> "jpg"
+                else -> null
+            }
+
+            val rawLength = tempInput.length()
+            if (supportedDirectExt != null &&
+                rawLength in 1L..MAX_IMAGE_BYTES &&
+                (orientation == ExifInterface.ORIENTATION_NORMAL ||
+                    orientation == ExifInterface.ORIENTATION_UNDEFINED)
+            ) {
+                val targetFile = File(outDir, "img_${UUID.randomUUID()}.$supportedDirectExt")
+                tempInput.copyTo(targetFile, overwrite = true)
+                return CompressedImage(
+                    filePath = targetFile.absolutePath,
+                    sizeBytes = targetFile.length(),
+                    mediaType = "image"
+                )
+            }
+
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, MAX_DIMENSION_PX)
+            }
+            val decoded = BitmapFactory.decodeFile(tempInput.absolutePath, decodeOpts)
+                ?: throw IllegalStateException("Unable to decode image")
+
+            var working = applyExifOrientation(decoded, tempInput.absolutePath)
+            if (working !== decoded) {
+                decoded.recycle()
+            }
+            working = scaleDownIfNeeded(working, MAX_DIMENSION_PX)
+
+            val encodedBytes = encodeUnderLimit(working, MAX_IMAGE_BYTES.toInt())
+            working.recycle()
+
+            val targetFile = File(outDir, "img_${UUID.randomUUID()}.jpg")
+            targetFile.writeBytes(encodedBytes)
+
+            return CompressedImage(
+                filePath = targetFile.absolutePath,
+                sizeBytes = encodedBytes.size.toLong(),
+                mediaType = "image"
+            )
+        } finally {
+            tempInput.delete()
+        }
+    }
+
+    private fun queryUriSizeBytes(uri: Uri): Long? {
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                val idx = c.getColumnIndex(OpenableColumns.SIZE)
+                if (idx >= 0 && c.moveToFirst() && !c.isNull(idx)) {
+                    return c.getLong(idx)
+                }
+            }
+        }
+        return runCatching {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+        }.getOrNull()?.takeIf { it >= 0L }
+    }
+
     private fun encodeUnderLimit(initialBitmap: Bitmap, maxBytes: Int): ByteArray {
         var bitmap = initialBitmap
-        val qualities = listOf(85, 75, 65, 55, 45, 35)
+        val qualities = listOf(92, 85, 75, 65, 55, 45)
         var attempts = 0
 
         try {
@@ -141,8 +253,9 @@ class ImageCompressor @Inject constructor(
     }
 
     companion object {
-        const val MAX_BYTES = 1_048_576
-        private const val MAX_DIMENSION_PX = 1600
+        const val MAX_IMAGE_BYTES = 10L * 1024 * 1024 // 10 MB per photo
+        const val MAX_VIDEO_BYTES = 100L * 1024 * 1024 // 100 MB per video
+        private const val MAX_DIMENSION_PX = 4096
 
         fun createCameraOutputUri(context: Context): Pair<Uri, File> {
             val dir = File(context.cacheDir, "camera_images").apply { mkdirs() }
@@ -153,6 +266,17 @@ class ImageCompressor @Inject constructor(
                 photoFile
             )
             return uri to photoFile
+        }
+
+        fun createVideoOutputUri(context: Context): Pair<Uri, File> {
+            val dir = File(context.cacheDir, "camera_media").apply { mkdirs() }
+            val videoFile = File(dir, "vid_${UUID.randomUUID()}.mp4")
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                videoFile
+            )
+            return uri to videoFile
         }
     }
 }

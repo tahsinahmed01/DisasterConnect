@@ -136,6 +136,25 @@ fun PriorityBadge(
 }
 
 @Composable
+fun OfflineP2pBadge(
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        color = EmergencyRedContainer,
+        shape = MaterialTheme.shapes.small
+    ) {
+        Text(
+            text = "OFFLINE P2P SOS",
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = EmergencyRed
+        )
+    }
+}
+
+@Composable
 fun FacilityTypeBadge(
     type: FacilityType,
     modifier: Modifier = Modifier

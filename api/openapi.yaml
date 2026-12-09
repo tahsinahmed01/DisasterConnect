@@ -407,11 +407,13 @@ paths:
   /reports/{id}/images:
     post:
       tags: [Reports]
-      summary: Upload images for a report
+      summary: Upload photo or video evidence for a report
       description: |
-        Owner or admin only. Multipart field `images`, 1–5 files per request, max 5 MB each,
-        `image/jpeg`, `image/png` or `image/webp` only (content is verified by file signature).
-        A report can hold at most 5 images in total. Files are served from `/uploads/{filename}`.
+        Owner or admin only. Multipart field `images`, 1–5 files per request:
+        photos (`image/jpeg`, `image/png`, `image/webp`) up to **10 MB** each and
+        videos (`video/mp4`, `video/quicktime`, `video/webm`) up to **100 MB** each
+        (magic-byte verified). A report can hold at most 5 media files in total.
+        Files are served from `/uploads/{filename}` with Range support.
       parameters:
         - $ref: '#/components/parameters/ReportId'
       requestBody:
@@ -429,7 +431,7 @@ paths:
                   items: { type: string, format: binary }
       responses:
         '201':
-          description: Images stored
+          description: Media files stored
           content:
             application/json:
               schema:
@@ -439,6 +441,9 @@ paths:
                   images:
                     type: array
                     items: { $ref: '#/components/schemas/ReportImage' }
+                  media:
+                    type: array
+                    items: { $ref: '#/components/schemas/MediaItem' }
         '400':
           description: |
             Validation error: `VALIDATION_ERROR`, `NO_FILES`, `TOO_MANY_FILES`
@@ -450,12 +455,12 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '413':
-          description: A file exceeds 5 MB (`FILE_TOO_LARGE`)
+          description: File exceeds size limit (`PAYLOAD_TOO_LARGE` — photos <= 10 MB, videos <= 100 MB)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '415':
-          description: File is not a JPEG, PNG or WebP image (`UNSUPPORTED_MEDIA_TYPE`)
+          description: File is not a supported image or video format (`UNSUPPORTED_MEDIA_TYPE`)
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -1001,12 +1006,25 @@ components:
         lat: { type: number, minimum: -90, maximum: 90, example: 23.8103 }
         lng: { type: number, minimum: -180, maximum: 180, example: 90.4125 }
 
+    MediaItem:
+      type: object
+      required: [url, media_type]
+      properties:
+        url: { type: string, example: /uploads/3b7c1f9e-4a7d-4e43-9a3a-2a7d3d1b2c11.mp4 }
+        media_type:
+          type: string
+          enum: [image, video]
+
     ReportImage:
       type: object
       required: [id, url, created_at]
       properties:
         id: { type: string, format: uuid }
         url: { type: string, example: /uploads/3b7c1f9e-4a7d-4e43-9a3a-2a7d3d1b2c11.jpg }
+        media_type:
+          type: string
+          enum: [image, video]
+          default: image
         created_at: { type: string, format: date-time }
 
     Report:
@@ -1043,6 +1061,9 @@ components:
         images:
           type: array
           items: { $ref: '#/components/schemas/ReportImage' }
+        media:
+          type: array
+          items: { $ref: '#/components/schemas/MediaItem' }
 
     StatusHistoryEntry:
       type: object
