@@ -26,14 +26,14 @@ android {
 
     buildTypes {
         debug {
-            // 10.0.2.2 maps to host localhost on Android Emulator (overridable at runtime via ServerConfig)
-            buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:3000/\"")
-            buildConfigField("String", "BASE_URL", "\"http://10.0.2.2:3000/\"")
+            // Default deployed Render API URL (overridable at runtime via Debug Server Settings / ServerConfig)
+            buildConfigField("String", "API_BASE_URL", "\"https://disasterconnect-api-6jyo.onrender.com/\"")
+            buildConfigField("String", "BASE_URL", "\"https://disasterconnect-api-6jyo.onrender.com/\"")
         }
         release {
             val releaseBaseUrl = (project.findProperty("RELEASE_API_BASE_URL") as? String)
                 ?.let { if (it.endsWith("/")) it else "$it/" }
-                ?: "https://api.disasterconnect.app/"
+                ?: "https://disasterconnect-api-6jyo.onrender.com/"
             buildConfigField("String", "API_BASE_URL", "\"$releaseBaseUrl\"")
             buildConfigField("String", "BASE_URL", "\"$releaseBaseUrl\"")
             isMinifyEnabled = true

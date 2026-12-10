@@ -35,7 +35,7 @@ class ServerConfig @Inject constructor(
         activeBaseUrlSnapshot = _activeBaseUrl.value
     }
 
-    fun getDefaultBaseUrl(): String = if (isEmulator) EMULATOR_BASE_URL else USB_PHONE_BASE_URL
+    fun getDefaultBaseUrl(): String = DEFAULT_CLOUD_BASE_URL
 
     override fun getCustomBaseUrl(): String? =
         prefs.getString(KEY_CUSTOM_BASE_URL, null)
@@ -85,12 +85,13 @@ class ServerConfig @Inject constructor(
         private const val KEY_CUSTOM_BASE_URL = "custom_base_url"
         private const val KEY_EMERGENCY_SMS_NUMBER = "emergency_sms_number"
 
+        const val DEFAULT_CLOUD_BASE_URL = "https://disasterconnect-api-6jyo.onrender.com/"
         const val EMULATOR_BASE_URL = "http://10.0.2.2:3000/"
         const val USB_PHONE_BASE_URL = "http://127.0.0.1:3000/"
         const val DEFAULT_EMERGENCY_SMS_NUMBER = "+8801700000001"
 
         @Volatile
-        private var activeBaseUrlSnapshot: String = BuildConfig.API_BASE_URL
+        private var activeBaseUrlSnapshot: String = DEFAULT_CLOUD_BASE_URL
 
         fun currentBaseUrl(): String = activeBaseUrlSnapshot
 

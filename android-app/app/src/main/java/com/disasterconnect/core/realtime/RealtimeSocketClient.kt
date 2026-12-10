@@ -109,13 +109,16 @@ class RealtimeSocketClient @Inject constructor(
 
         val options = IO.Options.builder()
             .setAuth(mapOf("token" to token))
+            .setForceNew(true)
             .setReconnection(true)
             .setReconnectionAttempts(Integer.MAX_VALUE)
             .setReconnectionDelay(2_000)
             .setReconnectionDelayMax(30_000)
             .build()
 
-        val baseUrl = serverConfig.getBaseUrl().trimEnd('/')
+        val baseUrl = serverConfig.getBaseUrl()
+            .ifBlank { ServerConfig.DEFAULT_CLOUD_BASE_URL }
+            .trimEnd('/')
         val created = runCatching { IO.socket(baseUrl, options) }.getOrNull() ?: return
 
         created.on(Socket.EVENT_CONNECT) {

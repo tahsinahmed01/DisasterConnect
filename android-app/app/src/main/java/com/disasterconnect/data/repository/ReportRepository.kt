@@ -718,14 +718,21 @@ class ReportRepository @Inject constructor(
 
         fun resolveImageUrl(pathOrUrl: String?): String? {
             if (pathOrUrl.isNullOrBlank()) return null
-            if (pathOrUrl.startsWith("http://") || pathOrUrl.startsWith("https://") || pathOrUrl.startsWith("file://")) {
+            if (
+                pathOrUrl.startsWith("http://") ||
+                pathOrUrl.startsWith("https://") ||
+                pathOrUrl.startsWith("file://") ||
+                pathOrUrl.startsWith("content://")
+            ) {
                 return pathOrUrl
             }
             val file = File(pathOrUrl)
             if (file.isAbsolute && file.exists()) {
                 return pathOrUrl
             }
-            val base = ServerConfig.currentBaseUrl().trimEnd('/')
+            val base = ServerConfig.currentBaseUrl()
+                .ifBlank { ServerConfig.DEFAULT_CLOUD_BASE_URL }
+                .trimEnd('/')
             val normalizedPath = if (pathOrUrl.startsWith('/')) pathOrUrl else "/$pathOrUrl"
             return "$base$normalizedPath"
         }

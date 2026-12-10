@@ -248,7 +248,7 @@ private fun ServerSettingsDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val modeLabel = if (uiState.customServerUrl == null) {
-                    "Auto (${if (uiState.isEmulator) "Emulator" else "USB Phone"})"
+                    "Default (Cloud)"
                 } else {
                     "Custom override"
                 }
@@ -267,13 +267,9 @@ private fun ServerSettingsDialog(
                         onClick = {
                             selectedAuto = true
                             validationError = null
-                            urlInput = if (uiState.isEmulator) {
-                                ServerConfig.EMULATOR_BASE_URL
-                            } else {
-                                ServerConfig.USB_PHONE_BASE_URL
-                            }
+                            urlInput = ServerConfig.DEFAULT_CLOUD_BASE_URL
                         },
-                        label = { Text("Auto") }
+                        label = { Text("Default (Cloud)") }
                     )
                     FilterChip(
                         selected = !selectedAuto && urlInput == ServerConfig.USB_PHONE_BASE_URL,
@@ -352,7 +348,7 @@ private fun LoginScreenPreview() {
             uiState = LoginUiState(
                 email = "citizen@example.com",
                 password = "password123",
-                activeServerUrl = "http://127.0.0.1:3000/"
+                activeServerUrl = ServerConfig.DEFAULT_CLOUD_BASE_URL
             ),
             onEmailChange = {},
             onPasswordChange = {},

@@ -75,5 +75,16 @@ class ServerConfigAndInterceptorTest {
             "https://api.example.com/api/reports?status=submitted&page=1",
             DynamicBaseUrlInterceptor.rewriteUrl(original, "https://api.example.com/api/".toHttpUrl()).toString()
         )
+        assertEquals(
+            "https://disasterconnect-api-6jyo.onrender.com/",
+            ServerConfig.DEFAULT_CLOUD_BASE_URL
+        )
+        assertEquals(
+            "https://disasterconnect-api-6jyo.onrender.com/reports?status=submitted&page=1",
+            DynamicBaseUrlInterceptor.rewriteUrl(
+                original,
+                ServerConfig.DEFAULT_CLOUD_BASE_URL.toHttpUrl()
+            ).toString()
+        )
     }
 }
