@@ -71,6 +71,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -527,14 +528,18 @@ fun CreateReportContent(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Media Evidence (up to 5 files: Photos <= 10 MB, Videos <= 100 MB)",
+                                text = "Media Evidence (Up to 5 files)",
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${uiState.attachedImages.size}/${ReportRepository.MAX_REPORT_IMAGES} attached",
+                                text = "${uiState.attachedImages.size}/${ReportRepository.MAX_REPORT_IMAGES} attached • Photos <= 10 MB, Videos <= 100 MB",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         if (uiState.isProcessingImages) {
@@ -550,43 +555,73 @@ fun CreateReportContent(
                             onClick = onCaptureCamera,
                             enabled = !uiState.isSubmitting &&
                                 uiState.attachedImages.size < ReportRepository.MAX_REPORT_IMAGES,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.CameraAlt,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.size(4.dp))
-                            Text("Photo")
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CameraAlt,
+                                    contentDescription = "Take photo",
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "Photo",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                         OutlinedButton(
                             onClick = onCaptureVideo,
                             enabled = !uiState.isSubmitting &&
                                 uiState.attachedImages.size < ReportRepository.MAX_REPORT_IMAGES,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Videocam,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.size(4.dp))
-                            Text("Video")
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Videocam,
+                                    contentDescription = "Record video",
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "Video",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                         OutlinedButton(
                             onClick = onPickGallery,
                             enabled = !uiState.isSubmitting &&
                                 uiState.attachedImages.size < ReportRepository.MAX_REPORT_IMAGES,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.PhotoLibrary,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.size(4.dp))
-                            Text("Gallery")
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.PhotoLibrary,
+                                    contentDescription = "Choose from gallery",
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "Gallery",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
 

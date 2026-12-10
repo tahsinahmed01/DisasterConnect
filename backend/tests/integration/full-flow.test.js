@@ -93,7 +93,7 @@ describe('Phase 4 Full Backend Integration: Auth, RBAC, Report Workflow, Analyti
       role: 'volunteer',
     });
     expect(regVol.status).toBe(201);
-    expect(regVol.body.user.is_approved).toBe(false);
+    expect(regVol.body.user.is_approved).toBe(true);
 
     const dupReg = await request(app).post('/auth/register').send({
       name: 'Duplicate',
@@ -192,16 +192,17 @@ describe('Phase 4 Full Backend Integration: Auth, RBAC, Report Workflow, Analyti
       .set('Authorization', `Bearer ${citizenToken}`);
     expect(citizenStats.status).toBe(403);
 
-    // Unapproved volunteer is blocked from feed and accept
-    const pendingFeed = await request(app)
+    // Registered/seeded volunteers have immediate responder feed access,
+    // while still remaining blocked from admin-only endpoints.
+    const volunteerFeed = await request(app)
       .get('/reports')
       .set('Authorization', `Bearer ${pendingVolunteerToken}`);
-    expect(pendingFeed.status).toBe(403);
+    expect(volunteerFeed.status).toBe(200);
 
-    const pendingAccept = await request(app)
-      .post(`/reports/${first.body.id}/accept`)
+    const pendingVolunteerStats = await request(app)
+      .get('/admin/stats')
       .set('Authorization', `Bearer ${pendingVolunteerToken}`);
-    expect(pendingAccept.status).toBe(403);
+    expect(pendingVolunteerStats.status).toBe(403);
 
     // Approved volunteer can read feed but cannot access admin stats
     const volunteerStats = await request(app)

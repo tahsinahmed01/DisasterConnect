@@ -49,7 +49,6 @@ import com.disasterconnect.ui.theme.SafeGreenContainer
 fun ProfileScreen(
     onNavigateBack: () -> Unit,
     onLoggedOut: () -> Unit,
-    onOpenAbout: () -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -65,7 +64,6 @@ fun ProfileScreen(
         onNameChange = viewModel::onNameChange,
         onPhoneChange = viewModel::onPhoneChange,
         onSave = viewModel::saveProfile,
-        onOpenAbout = onOpenAbout,
         onLogout = viewModel::logout,
         onNavigateBack = onNavigateBack
     )
@@ -78,7 +76,6 @@ fun ProfileContent(
     onNameChange: (String) -> Unit,
     onPhoneChange: (String) -> Unit,
     onSave: () -> Unit,
-    onOpenAbout: () -> Unit = {},
     onLogout: () -> Unit,
     onNavigateBack: () -> Unit
 ) {
@@ -120,9 +117,9 @@ fun ProfileContent(
                             text = "Role: ${user.role.label}",
                             style = MaterialTheme.typography.bodyMedium
                         )
-                        val approvalText = if (user.isApproved) "Approved" else "Pending Admin Approval"
+                        val statusText = if (user.isApproved || user.role == UserRole.VOLUNTEER) "Active" else "Pending"
                         Text(
-                            text = "Account Status: $approvalText",
+                            text = "Account Status: $statusText",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -184,13 +181,6 @@ fun ProfileContent(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-
-            OutlinedButton(
-                onClick = onOpenAbout,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("About DisasterConnect")
-            }
 
             OutlinedButton(
                 onClick = onLogout,

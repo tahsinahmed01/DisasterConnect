@@ -17,7 +17,8 @@ const DUMMY_HASH = bcrypt.hashSync('dummy-password-for-timing', 10);
 
 async function register({ name, email, phone, password, role }) {
   const passwordHash = await bcrypt.hash(password, env.BCRYPT_ROUNDS);
-  const isApproved = role === 'citizen'; // volunteers wait for admin approval
+  // Volunteers and citizens are activated immediately upon registration.
+  const isApproved = true;
   const { rows } = await db.query(
     `INSERT INTO users (name, email, phone, password_hash, role, is_approved)
      VALUES ($1, $2, $3, $4, $5, $6)

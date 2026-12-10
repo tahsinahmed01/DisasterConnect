@@ -26,7 +26,7 @@ class StartupDestinationTest {
             StartupViewModel.destinationForUser(user(UserRole.CITIZEN, approved = true))
         )
         assertEquals(
-            StartupDestination.VolunteerPending,
+            StartupDestination.ResponderHome,
             StartupViewModel.destinationForUser(user(UserRole.VOLUNTEER, approved = false))
         )
         assertEquals(

@@ -1,6 +1,6 @@
 # DisasterConnect
 
-**Offline-first Android disaster reporting, community SOS dispatch, and geospatial volunteer coordination platform** built for **CSE-300 Project Lab**.
+**Offline-first Android disaster reporting, community SOS dispatch, and geospatial volunteer coordination platform** built for **Project 300**.
 
 - **Team**: Shakibul Alam Tanvir & Tahsin Ahmed
 - **Stack**: Node.js + Express + PostgreSQL/PostGIS + Socket.IO + FCM | Kotlin + Jetpack Compose + Material 3 + Room + WorkManager + osmdroid + Nearby Connections
@@ -123,7 +123,7 @@ Verify the API & interactive Swagger docs:
 | --- | --- | --- | --- |
 | **Admin** | `admin@disasterconnect.dev` | `Admin@12345` | Approved Admin |
 | **Approved Volunteer** | `volunteer@disasterconnect.dev` | `Volunteer@123` | Approved Responder |
-| **Pending Volunteer** | `pending.volunteer@disasterconnect.dev` | `Volunteer@123` | Pending Admin Approval |
+| **Volunteer (Seeded 2)** | `pending.volunteer@disasterconnect.dev` | `Volunteer@123` | Active Responder |
 | **Citizen 1** | `citizen1@disasterconnect.dev` | `Citizen@123` | Active Citizen |
 | **Citizen 2** | `citizen2@disasterconnect.dev` | `Citizen@123` | Active Citizen |
 

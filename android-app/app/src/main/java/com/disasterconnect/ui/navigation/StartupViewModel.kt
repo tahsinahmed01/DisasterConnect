@@ -24,7 +24,6 @@ sealed interface StartupDestination {
     data object Loading : StartupDestination
     data object CitizenHome : StartupDestination
     data object ResponderHome : StartupDestination
-    data object VolunteerPending : StartupDestination
     data object AdminHome : StartupDestination
     data object Login : StartupDestination
 }
@@ -73,8 +72,7 @@ class StartupViewModel @Inject constructor(
         fun destinationForUser(user: User?): StartupDestination = when {
             user == null -> StartupDestination.CitizenHome
             user.role == UserRole.ADMIN -> StartupDestination.AdminHome
-            user.role == UserRole.VOLUNTEER && user.isApproved -> StartupDestination.ResponderHome
-            user.role == UserRole.VOLUNTEER -> StartupDestination.VolunteerPending
+            user.role == UserRole.VOLUNTEER -> StartupDestination.ResponderHome
             else -> StartupDestination.CitizenHome
         }
     }

@@ -9,12 +9,9 @@ function requireRole(...roles) {
   };
 }
 
-/** Blocks volunteers whose account has not been approved by an admin yet. */
+/** Allows authenticated volunteers & admins directly without waiting for admin approval. */
 function requireApprovedVolunteer(req, res, next) {
   if (!req.user) return next(AppError.unauthorized());
-  if (req.user.role === 'volunteer' && !req.user.is_approved) {
-    return next(AppError.forbidden('Volunteer account is pending admin approval', 'VOLUNTEER_NOT_APPROVED'));
-  }
   return next();
 }
 

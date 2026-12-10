@@ -32,13 +32,11 @@ import com.disasterconnect.ui.auth.LoginScreen
 import com.disasterconnect.ui.auth.RegisterScreen
 import com.disasterconnect.ui.components.OfflineBanner
 import com.disasterconnect.ui.facilities.NearbyFacilitiesScreen
-import com.disasterconnect.ui.about.AboutScreen
 import com.disasterconnect.ui.home.HomeScreen
 import com.disasterconnect.ui.profile.ProfileScreen
 import com.disasterconnect.ui.reports.CreateReportScreen
 import com.disasterconnect.ui.reports.MyReportsScreen
 import com.disasterconnect.ui.reports.ReportDetailScreen
-import com.disasterconnect.ui.responder.PendingApprovalScreen
 import com.disasterconnect.ui.responder.ResponderHomeScreen
 import com.disasterconnect.ui.responder.ResponderMapScreen
 import kotlinx.coroutines.launch
@@ -50,11 +48,9 @@ private object Routes {
     const val HOME = "home"
     const val RESPONDER_HOME = "responder_home"
     const val RESPONDER_MAP = "responder_map"
-    const val VOLUNTEER_PENDING = "volunteer_pending"
     const val ADMIN_REPORTS = "admin_reports"
     const val ADMIN_STATS = "admin_stats"
     const val PROFILE = "profile"
-    const val ABOUT = "about"
     const val CREATE_REPORT = "create_report"
     const val MY_REPORTS = "my_reports"
     const val FACILITIES = "facilities"
@@ -66,7 +62,6 @@ private object Routes {
     fun routeForDestination(destination: StartupDestination): String = when (destination) {
         StartupDestination.CitizenHome -> HOME
         StartupDestination.ResponderHome -> RESPONDER_HOME
-        StartupDestination.VolunteerPending -> VOLUNTEER_PENDING
         StartupDestination.AdminHome -> ADMIN_REPORTS
         StartupDestination.Login, StartupDestination.Loading -> LOGIN
     }
@@ -188,19 +183,6 @@ fun DisasterConnectNavHost(
             )
         }
 
-        composable(Routes.VOLUNTEER_PENDING) {
-            PendingApprovalScreen(
-                onOpenFacilities = { navController.navigate(Routes.FACILITIES) },
-                onOpenAnnouncements = { navController.navigate(Routes.ANNOUNCEMENTS) },
-                onOpenProfile = { navController.navigate(Routes.PROFILE) },
-                onApproved = {
-                    navController.navigate(Routes.RESPONDER_HOME) {
-                        popUpTo(Routes.VOLUNTEER_PENDING) { inclusive = true }
-                    }
-                }
-            )
-        }
-
         composable(Routes.RESPONDER_HOME) {
             ResponderHomeScreen(
                 onOpenMap = { navController.navigate(Routes.RESPONDER_MAP) },
@@ -264,18 +246,11 @@ fun DisasterConnectNavHost(
         composable(Routes.PROFILE) {
             ProfileScreen(
                 onNavigateBack = { navController.popBackStack() },
-                onOpenAbout = { navController.navigate(Routes.ABOUT) },
                 onLoggedOut = {
                     navController.navigate(Routes.LOGIN) {
                         popUpTo(0) { inclusive = true }
                     }
                 }
-            )
-        }
-
-        composable(Routes.ABOUT) {
-            AboutScreen(
-                onNavigateBack = { navController.popBackStack() }
             )
         }
 

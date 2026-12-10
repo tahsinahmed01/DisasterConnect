@@ -65,9 +65,7 @@ function initSocketServer(httpServer) {
     if (user.role === 'admin') {
       socket.join('role:admin');
     } else if (user.role === 'volunteer') {
-      if (user.is_approved) {
-        socket.join('role:volunteer');
-      }
+      socket.join('role:volunteer');
     } else {
       socket.join('role:citizen');
     }

@@ -196,7 +196,7 @@ fun RegisterContent(
 
             if (uiState.role == UserRole.VOLUNTEER) {
                 Text(
-                    text = "Volunteer accounts require admin approval before responder features are unlocked.",
+                    text = "Volunteer accounts gain immediate access to the Responder incident feed and map.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

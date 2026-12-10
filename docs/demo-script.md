@@ -1,6 +1,6 @@
 # DisasterConnect — 5-Minute Live Presentation Demo Script
 
-**Presenters**: Shakibul Alam Tanvir & Tahsin Ahmed (CSE-300 Project Lab)  
+**Presenters**: Shakibul Alam Tanvir & Tahsin Ahmed (Project 300)  
 **Target Duration**: 5:00 minutes  
 
 ---

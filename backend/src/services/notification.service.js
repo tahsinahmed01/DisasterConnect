@@ -148,7 +148,6 @@ async function notifyNewReportToVolunteers(report) {
        FROM device_tokens dt
        INNER JOIN users u ON u.id = dt.user_id
        WHERE u.role = 'volunteer'
-         AND u.is_approved = TRUE
          AND dt.user_id <> $1`,
       [report.user_id],
     );

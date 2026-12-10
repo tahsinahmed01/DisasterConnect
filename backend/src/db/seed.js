@@ -15,7 +15,7 @@ const passwords = {
 const USERS = [
   { key: 'admin', name: 'System Admin', email: 'admin@disasterconnect.dev', phone: '+8801700000001', role: 'admin', is_approved: true, password: passwords.admin },
   { key: 'volunteer', name: 'Rahim Volunteer', email: 'volunteer@disasterconnect.dev', phone: '+8801700000002', role: 'volunteer', is_approved: true, password: passwords.volunteer },
-  { key: 'pendingVolunteer', name: 'Karim Pending', email: 'pending.volunteer@disasterconnect.dev', phone: '+8801700000003', role: 'volunteer', is_approved: false, password: passwords.volunteer },
+  { key: 'pendingVolunteer', name: 'Karim Volunteer', email: 'pending.volunteer@disasterconnect.dev', phone: '+8801700000003', role: 'volunteer', is_approved: true, password: passwords.volunteer },
   { key: 'citizen1', name: 'Ayesha Citizen', email: 'citizen1@disasterconnect.dev', phone: '+8801700000004', role: 'citizen', is_approved: true, password: passwords.citizen },
   { key: 'citizen2', name: 'Tanvir Citizen', email: 'citizen2@disasterconnect.dev', phone: '+8801700000005', role: 'citizen', is_approved: true, password: passwords.citizen },
 ];

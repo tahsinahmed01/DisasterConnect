@@ -1,6 +1,6 @@
 # DisasterConnect — Usability Evaluation Report
 
-**Course**: CSE-300 Project Lab  
+**Course**: Project 300  
 **Project**: DisasterConnect (Android App — Citizen & Volunteer Flows)  
 **Target Sample**: 5 Human Testers  
 **Evaluation Status**: Pending real user testing (complete during live usability sessions)

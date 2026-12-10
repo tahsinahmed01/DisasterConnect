@@ -96,13 +96,12 @@ describe('Phase 3 Steps C & D: Responder Feed, Atomic Accept, Priority Override 
     expect(roadRes.status).toBe(201);
     expect(roadRes.body.priority_score).toBeLessThan(medRes.body.priority_score);
 
-    // Citizen and unapproved volunteer are blocked
+    // Citizens remain blocked, while volunteers have immediate responder access
     const citFeed = await request(app).get('/reports').set('Authorization', `Bearer ${citizenToken}`);
     expect(citFeed.status).toBe(403);
 
-    const pendFeed = await request(app).get('/reports').set('Authorization', `Bearer ${pendingVolunteerToken}`);
-    expect(pendFeed.status).toBe(403);
-    expect(pendFeed.body.error.code).toBe('VOLUNTEER_NOT_APPROVED');
+    const volFeed = await request(app).get('/reports').set('Authorization', `Bearer ${pendingVolunteerToken}`);
+    expect(volFeed.status).toBe(200);
 
     // Approved volunteer receives prioritized feed with filters
     const feedRes = await request(app)
