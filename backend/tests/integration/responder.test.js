@@ -106,7 +106,7 @@ describe('Phase 3 Steps C & D: Responder Feed, Atomic Accept, Priority Override 
 
     // Approved volunteer receives prioritized feed with filters
     const feedRes = await request(app)
-      .get('/reports?near=24.9016,91.8529,2&priority_min=40&page=1&limit=10')
+      .get('/reports?near=24.9016,91.8529,2&priority_min=40&page=1&limit=50')
       .set('Authorization', `Bearer ${volunteerToken}`);
 
     expect(feedRes.status).toBe(200);

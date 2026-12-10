@@ -49,6 +49,7 @@ import com.disasterconnect.ui.theme.SafeGreenContainer
 fun ProfileScreen(
     onNavigateBack: () -> Unit,
     onLoggedOut: () -> Unit,
+    onOpenAbout: () -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -64,6 +65,7 @@ fun ProfileScreen(
         onNameChange = viewModel::onNameChange,
         onPhoneChange = viewModel::onPhoneChange,
         onSave = viewModel::saveProfile,
+        onOpenAbout = onOpenAbout,
         onLogout = viewModel::logout,
         onNavigateBack = onNavigateBack
     )
@@ -76,6 +78,7 @@ fun ProfileContent(
     onNameChange: (String) -> Unit,
     onPhoneChange: (String) -> Unit,
     onSave: () -> Unit,
+    onOpenAbout: () -> Unit = {},
     onLogout: () -> Unit,
     onNavigateBack: () -> Unit
 ) {
@@ -181,6 +184,13 @@ fun ProfileContent(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
+
+            OutlinedButton(
+                onClick = onOpenAbout,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("About DisasterConnect")
+            }
 
             OutlinedButton(
                 onClick = onLogout,

@@ -12,6 +12,7 @@
     "dev": "node --watch src/server.js",
     "migrate": "node src/db/migrate.js",
     "seed": "node src/db/seed.js",
+    "demo:reset": "node src/db/demo-reset.js",
     "test": "jest --runInBand --forceExit --testTimeout=30000"
   },
   "dependencies": {

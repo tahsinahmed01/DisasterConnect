@@ -32,6 +32,7 @@ import com.disasterconnect.ui.auth.LoginScreen
 import com.disasterconnect.ui.auth.RegisterScreen
 import com.disasterconnect.ui.components.OfflineBanner
 import com.disasterconnect.ui.facilities.NearbyFacilitiesScreen
+import com.disasterconnect.ui.about.AboutScreen
 import com.disasterconnect.ui.home.HomeScreen
 import com.disasterconnect.ui.profile.ProfileScreen
 import com.disasterconnect.ui.reports.CreateReportScreen
@@ -53,6 +54,7 @@ private object Routes {
     const val ADMIN_REPORTS = "admin_reports"
     const val ADMIN_STATS = "admin_stats"
     const val PROFILE = "profile"
+    const val ABOUT = "about"
     const val CREATE_REPORT = "create_report"
     const val MY_REPORTS = "my_reports"
     const val FACILITIES = "facilities"
@@ -262,11 +264,18 @@ fun DisasterConnectNavHost(
         composable(Routes.PROFILE) {
             ProfileScreen(
                 onNavigateBack = { navController.popBackStack() },
+                onOpenAbout = { navController.navigate(Routes.ABOUT) },
                 onLoggedOut = {
                     navController.navigate(Routes.LOGIN) {
                         popUpTo(0) { inclusive = true }
                     }
                 }
+            )
+        }
+
+        composable(Routes.ABOUT) {
+            AboutScreen(
+                onNavigateBack = { navController.popBackStack() }
             )
         }
 

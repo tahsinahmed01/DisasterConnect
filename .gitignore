@@ -27,6 +27,10 @@ keystore.properties
 # ==============================================================================
 backend/uploads/
 !backend/uploads/.gitkeep
+backend/backups/
+!backend/backups/.gitkeep
+*.sql.gz
+*.dump
 logs/
 *.log
 npm-debug.log*
